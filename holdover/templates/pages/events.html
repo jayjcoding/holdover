@@ -1,0 +1,49 @@
+{% extends "pages/_layout.html" %}
+{% block title %}Events · Holdover{% endblock %}
+{% macro link(status) %}{{ base }}/events?{{ {"q": filters.q, "app": filters.app, "source": filters.source, "status": status} | urlencode }}{% endmacro %}
+{% block main %}
+<h1 class="page">Events</h1>
+<div class="narrow">
+  <nav class="chips" aria-label="Show events by state">
+    {% for status, words, number in [("", "All", total), ("gave_up", "Need you", counts.gave_up), ("held", "Held", counts.held), ("delivered", "Arrived", counts.delivered)] %}
+    <a class="chip" href="{{ link(status) }}" {{ "aria-current=true" if filters.status == status }}>{{ words }} {{ number }}</a>
+    {% endfor %}
+  </nav>
+  <form class="filters" action="{{ base }}/events" data-submits-itself>
+    <input type="hidden" name="status" value="{{ filters.status }}"><input type="hidden" name="q" value="{{ filters.q }}">
+    <select name="app" aria-label="App"><option value="">Any app</option>{% for app in apps %}<option {{ "selected" if filters.app == app.name }}>{{ app.name }}</option>{% endfor %}</select>
+    <select name="source" aria-label="Sender"><option value="">Any sender</option>{% for s in ("Stripe", "Shopify", "GitHub") %}<option {{ "selected" if filters.source == s }}>{{ s }}</option>{% endfor %}</select>
+    <noscript><button>Filter</button></noscript>
+  </form>
+</div>
+{% if filters.q %}<p>Containing “{{ filters.q }}”. <a href="{{ base }}/events?{{ {"app": filters.app, "source": filters.source, "status": filters.status} | urlencode }}">Show everything</a></p>{% endif %}
+
+{% if found %}
+<form method="post" action="{{ base }}/recover" class="picking">
+  <div class="pick-bar">
+    <label><input type="checkbox" data-picks-all aria-label="Select all on this page"> <span data-picked-count role="status">Select all</span></label>
+    <span class="pick-actions">
+      <button type="button" data-opens="send-picked" disabled>Send selected again</button>
+      {% if filters.status in ("gave_up", "held") %}<button type="button" class="primary" data-opens="send-matching">Send all {{ matching }} again</button>{% endif %}
+    </span>
+  </div>
+  <ol class="rows">{% for event in found %}{{ ui.event_row(event, base, pick=true) }}{% endfor %}</ol>
+</form>
+<nav class="pages" aria-label="Pages">
+  <span class="quiet">{{ (page - 1) * 25 + 1 }} to {{ (page - 1) * 25 + found | length }} of {{ matching }}</span>
+  {% set q = {"q": filters.q, "app": filters.app, "source": filters.source, "status": filters.status} | urlencode %}
+  {% if page > 1 %}<a class="button" href="{{ base }}/events?{{ q }}&amp;page={{ page - 1 }}">Newer</a>{% endif %}
+  {% if page * 25 < matching %}<a class="button" href="{{ base }}/events?{{ q }}&amp;page={{ page + 1 }}">Older</a>{% endif %}
+</nav>
+{% for id, title in [("send-picked", "Send the selected events again?"), ("send-matching", "Send all " ~ matching ~ " events again?")] %}
+{% call ui.confirm(id, title, base ~ "/recover", "Send again") %}
+<label class="option"><input type="radio" name="to" value="missing" checked> <span>Only to apps that do not have them yet</span></label>
+<label class="option"><input type="radio" name="to" value="every"> <span>To every app. Apps that already have an event will get it a second time</span></label>
+{% endcall %}
+{% endfor %}
+{% elif total or filters.q or filters.app or filters.source %}
+<p class="lede">No events match. <a href="{{ base }}/events">Clear the filters</a></p>
+{% else %}
+<p class="lede">Nothing has arrived yet. <a href="{{ base }}/try">Send a made-up event</a> or <a href="{{ base }}/setup">connect a sender</a>.</p>
+{% endif %}
+{% endblock %}

@@ -4,9 +4,10 @@ Holdover sits between the services that send you events (Stripe, Shopify, GitHub
 It stores each event before answering, passes it on to every app that needs it, and holds events
 for an app that is down until it is back.
 
-**Status:** step 2 of 7. Events are received, checked, stored, passed on and retried. When an app
+**Status:** step 3 of 7. Events are received, checked, stored, passed on and retried. When an app
 goes down its events are held, and released gradually once it is back. There are sample apps to try
-this on. Incidents, customer impact, recovery and alerts come next. See [PLAN.md](PLAN.md).
+this on. The full set of screens is designed
+and can be looked at with made-up data. Connecting them to real events comes next. See [PLAN.md](PLAN.md).
 
 ## Run it
 
@@ -18,6 +19,7 @@ export DATABASE_URL=postgresql://postgres:holdover@127.0.0.1:55432/holdover
 export APP_SECRET=anything-for-local-use
 uv run python -m holdover     # http://127.0.0.1:8000
 uv run pytest
+uv run python -m design       # every screen with made-up data: http://127.0.0.1:8200
 ```
 
 | Variable | What it is |

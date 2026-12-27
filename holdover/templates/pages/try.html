@@ -1,0 +1,32 @@
+{% extends "pages/_layout.html" %}
+{% block title %}Try it · Holdover{% endblock %}
+{% block main %}
+<h1 class="page">Try it</h1>
+<p class="lede">Break a sample app, send it some events, then fix it and watch them arrive.</p>
+<ol class="steps">
+  <li>
+    <h2>Choose how each app answers</h2>
+    {% for app in apps %}
+    <form method="post" action="{{ base }}/try/apps/{{ app.id }}" class="mode">
+      <fieldset><legend>{{ app.name }}</legend>
+        <div class="choices">{% for mode, words in [("works", "Works"), ("fails", "Fails"), ("slow", "Too slow"), ("refuses", "Turns events away"), ("nap", "Down for 2 minutes")] %}<label><input type="radio" name="mode" value="{{ mode }}" {{ "checked" if mode == app.mode }}><span>{{ words }}</span></label>{% endfor %}</div>
+      </fieldset>
+    </form>
+    {% endfor %}
+  </li>
+  <li>
+    <h2>Send made-up events</h2>
+    <form method="post" action="{{ base }}/try/send">
+      <div class="choices">{% for kind, words in [("mixed", "A mix"), ("stripe", "Stripe payments"), ("shopify", "Shopify orders"), ("github", "GitHub pushes")] %}<label><input type="radio" name="kind" value="{{ kind }}" {{ "checked" if loop.first }}><span>{{ words }}</span></label>{% endfor %}</div>
+      <div class="buttons"><button class="primary" name="count" value="1">Send 1</button><button name="count" value="10">Send 10</button><button name="count" value="100">Send 100</button></div>
+    </form>
+  </li>
+  <li>
+    <h2>See what each app received</h2>
+    <p class="intro">Counted by the apps themselves, so you can check our numbers against theirs.</p>
+    <table><thead><tr><th>App</th><th>Requests</th><th>Different events</th><th>Received twice</th></tr></thead>
+      <tbody>{% for app in apps %}<tr><th scope="row">{{ app.name }}</th><td>{{ app.delivered + app.gave_up * 3 }}</td><td>{{ app.delivered + app.gave_up }}</td><td>0</td></tr>{% endfor %}</tbody></table>
+    <p><a href="{{ base }}/">See it from Holdover’s side</a></p>
+  </li>
+</ol>
+{% endblock %}

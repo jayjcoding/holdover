@@ -1,0 +1,70 @@
+{% extends "pages/_layout.html" %}
+{% block title %}{{ incident.app }} {{ "was" if incident.back_at else "is" }} down · Holdover{% endblock %}
+{% block main %}
+{% set app, open, people = incident.app, incident.open, incident.people %}
+<p class="crumb"><a href="{{ base }}/incidents">Incidents</a> <span class="quiet">{{ ui.when(incident.down_since) }} to {% if incident.back_at %}{{ ui.when(incident.back_at, bare=true) }}{% else %}now{% endif %}</span></p>
+{% if not incident.back_at %}
+<h1 class="holding">{{ app }} has been down for {{ ui.lasted(incident.down_since, now, long=true) }}.</h1>
+<p class="lede">{{ incident.why }} {{ ui.plural(incident.held, "event is", "events are") }} safe here and will go out by themselves when it is back.</p>
+<div class="buttons">
+  <form method="post" action="{{ base }}/apps/1/check"><button class="primary">Check {{ app }} now</button></form>
+  <span class="quiet">Next check in {{ incident.next_check_s }} s</span>
+</div>
+{% else %}
+<h1>{{ app }} was down for {{ ui.lasted(incident.down_since, incident.back_at, long=true) }}.{% if open %} <span class="needs-you">{{ ui.plural(open, "event needs", "events need") }} you.</span>{% endif %}</h1>
+{% if open %}
+<p class="lede">It is back and has {{ incident.arrived }} of the {{ incident.held }} events it missed. It turned away the other {{ open }}, answering <code>422 missing field: order_ref</code>. Fix that in {{ app }}, then send them again.</p>
+<div class="buttons">
+  <button class="primary" data-opens="send-again">Send the {{ ui.plural(open, "event", "events") }} again</button>
+  <a class="button" href="{{ base }}/events?status=gave_up&amp;app={{ app }}">Look at them first</a>
+</div>
+{% else %}
+<p class="lede">It is back, and all {{ incident.held }} events it missed have arrived. There is nothing to do.</p>
+{% endif %}
+{% endif %}
+
+{{ ui.timeline(incident.lanes) }}
+
+<div class="split">
+<section aria-labelledby="who-title">
+  <div class="heading">
+    <h2 id="who-title">{{ ui.plural(people | length, "customer", "customers") }} affected</h2>
+    <span class="actions"><button class="small" data-copies="{{ people | map(attribute='customer') | join(', ') }}">Copy emails</button><a class="button small" href="{{ base }}/incidents/{{ incident.id }}.csv">Download CSV</a></span>
+  </div>
+  <div class="chips" role="group" aria-label="Show customers by level">
+    <button class="chip" data-shows="" aria-pressed="true">All {{ people | length }}</button>
+    {% for value, number in incident.counts.items() if number %}<button class="chip" data-shows="{{ value.value }}" aria-pressed="false">{{ ui.level(value) }} {{ number }}</button>{% endfor %}
+  </div>
+  {% set unsorted = people | selectattr("worst.is_open") | list %}
+  {% set sorted_out = people | rejectattr("worst.is_open") | list %}
+  {% if unsorted %}<ol class="rows people">{% for person in unsorted %}{{ ui.person_row(person, incident, base, now) }}{% endfor %}</ol>{% endif %}
+  {% if sorted_out %}
+  {% set list %}<ol class="rows people">{% for person in sorted_out %}{{ ui.person_row(person, incident, base, now) }}{% endfor %}</ol>{% endset %}
+  {# People with nothing left to fix step back while others still need attention. #}
+  {% if unsorted %}<details class="settled"><summary>{{ ui.plural(sorted_out | length, "customer is", "customers are") }} sorted. Their events arrived late, but they arrived.</summary>{{ list }}</details>{% else %}{{ list }}{% endif %}
+  {% endif %}
+  {% if incident.nameless %}<p class="quiet">{{ ui.plural(incident.nameless, "more event names", "more events name") }} no customer, such as a code push.</p>{% endif %}
+</section>
+
+<aside aria-labelledby="log-title">
+  <h2 id="log-title">What happened</h2>
+  <ol class="log">{% for at, words in incident.log %}<li>{{ ui.when(at, bare=true) }}<span>{{ words }}</span></li>{% endfor %}</ol>
+  <p><a href="{{ base }}/events?app={{ app }}{{ '&amp;status=held' | safe if not incident.back_at }}">See {{ "the held events" if not incident.back_at else "all events for " ~ app }}</a></p>
+  <details class="explain">
+    <summary>How High, Medium and Low are decided</summary>
+    <dl>
+      <dt>{{ ui.level(Level.HIGH) }}</dt><dd>They paid, and an app has not had the event for over 15 minutes or turned it away. Also a refund or dispute that was turned away.</dd>
+      <dt>{{ ui.level(Level.MEDIUM) }}</dt><dd>Another change has not arrived, a payment is waiting under 15 minutes, or a payment arrived over an hour late.</dd>
+      <dt>{{ ui.level(Level.LOW) }}</dt><dd>Everything has arrived, or no customer is involved.</dd>
+    </dl>
+  </details>
+</aside>
+</div>
+
+{% if open and incident.back_at %}
+{% call ui.confirm("send-again", "Send " ~ ui.plural(open, "event", "events") ~ " to " ~ app ~ " again?", base ~ "/recover", "Send again") %}
+<p>If {{ app }} has not been fixed yet, it will turn them away again and they will stay safe here.</p>
+<p>{{ incident.other }} already has {{ "it" if open == 1 else "them" }} and will get nothing.</p>
+{% endcall %}
+{% endif %}
+{% endblock %}

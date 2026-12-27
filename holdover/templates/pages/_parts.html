@@ -1,0 +1,110 @@
+{% macro plural(n, one, many) %}{{ "{:,}".format(n) }} {{ one if n == 1 else many }}{% endmacro %}
+
+{# `bare` leaves the date out, for places where the page has already given it. #}
+{% macro when(at, seconds=false, bare=false) -%}
+<time datetime="{{ at.isoformat() }}"{{ " data-seconds" if seconds }}{{ " data-bare" if bare }}>{{ at.strftime("%H:%M:%S" if seconds else "%H:%M") }} UTC</time>
+{%- endmacro %}
+
+{% macro lasted(start, end, long=false) -%}
+{% set s = (end - start).total_seconds() | int %}
+{%- if s < 60 %}{{ s }} s{% elif s < 3600 %}{{ s // 60 }} {{ "min" if not long else "minute" if s < 120 else "minutes" }}{% elif s < 86400 %}{{ s // 3600 }} h {{ s % 3600 // 60 }} min{% else %}{{ s // 86400 }} days{% endif %}
+{%- endmacro %}
+
+{# Three steps, so the level can be read without colour. #}
+{% macro level(value) -%}
+<span class="level l{{ value.value }}"><i aria-hidden="true"><b></b><b></b><b></b></i>{{ value.word }}</span>
+{%- endmacro %}
+
+{% macro leg_line(leg, received_at) %}
+<span class="leg {{ {'delivered': '', 'held': 'holding', 'gave_up': 'needs-you'}[leg.state] }}">
+  <i class="mark {{ {'delivered': 'arrived', 'held': 'open', 'gave_up': 'stopped'}[leg.state] }}" aria-hidden="true"></i>
+  {{ leg.app }}
+  {% if leg.state == "delivered" %}{% set late = (leg.arrived_at - received_at).total_seconds() > 60 %}<span class="quiet">{{ "arrived" }}{% if late %} {{ lasted(received_at, leg.arrived_at) }} late{% endif %}</span>
+  {% elif leg.state == "held" %}<span>held</span>
+  {% else %}<span>turned it away</span>{% endif %}
+</span>
+{% endmacro %}
+
+{# What is stuck, how much money, which app, how late. Written from the worst event. #}
+{% macro damage(rating, event, now, bare=false) %}
+{% set leg = rating.leg %}
+{%- if event.type in ("payment_intent.succeeded", "orders/paid") %}Paid {% if event.amount %}{{ event.amount }} {% endif %}for order #{{ event.order }}
+{%- elif event.type == "orders/cancelled" %}Cancelled order #{{ event.order }}
+{%- elif event.type == "charge.refunded" %}Refunded {{ event.amount }} for order #{{ event.order }}
+{%- else %}Changed order #{{ event.order }}{% endif %} at {{ when(event.received_at, bare=bare) }}.
+{% if leg.gave_up %}{{ leg.app }} turned it away.
+{%- elif not leg.arrived_at %}{{ leg.app }} still does not know, {{ lasted(leg.received_at, now) }} later.
+{%- else %}Reached {{ leg.app }} {{ lasted(leg.received_at, leg.arrived_at) }} late.{% endif %}
+{% endmacro %}
+
+{% macro timeline(lanes) %}
+<figure class="lanes">
+  {% for app, bars in lanes.rows %}
+  {% set hit = app == lanes.outage_in %}
+  <div class="lane">
+    <span class="lane-name">{{ app }}</span>
+    <div class="track" role="img" aria-label="{{ app }}: {{ 'events piled up during the outage' if hit else 'events arrived throughout' }}">
+      {% if hit %}<span class="gap" style="left:{{ '%.2f' % (lanes.down_at * 100) }}%;width:{{ '%.2f' % ((lanes.back_at - lanes.down_at) * 100) }}%"></span>{% endif %}
+      {% for bar in bars %}<i class="{{ bar.kind }}" style="left:{{ '%.2f' % (bar.left * 100) }}%;bottom:{{ '%.0f' % (bar.bottom * 100) }}%;height:{{ '%.0f' % (bar.height * 100) }}%"></i>{% endfor %}
+    </div>
+  </div>
+  {% endfor %}
+  <div class="axis" aria-hidden="true">
+    <span style="left:0">{{ when(lanes.start, bare=true) }}</span>
+    <span class="holding" style="left:{{ '%.2f' % (lanes.down_at * 100) }}%">{{ when(lanes.down, bare=true) }} down</span>
+    {% if lanes.back %}<span style="left:{{ '%.2f' % (lanes.back_at * 100) }}%">{{ when(lanes.back, bare=true) }} back</span>{% endif %}
+  </div>
+  {% set kinds = lanes.rows | map(attribute=1) | sum(start=[]) | map(attribute="kind") | list %}
+  <figcaption>
+    {% for kind, words in [("arrived", "Arrived"), ("late", "Arrived late"), ("held", "Held here"), ("gave_up", "Turned away")] if kind in kinds %}
+    <span><i class="key {{ kind }}"></i>{{ words }}</span>
+    {% endfor %}
+  </figcaption>
+</figure>
+{% endmacro %}
+
+{# A question before anything that sends. Opened by any button with data-opens. #}
+{% macro confirm(id, title, action, button) %}
+<dialog id="{{ id }}" aria-labelledby="{{ id }}-title">
+  <form method="post" action="{{ action }}">
+    <h2 id="{{ id }}-title">{{ title }}</h2>
+    {{ caller() }}
+    <div class="buttons">
+      <button class="primary">{{ button }}</button>
+      <button type="button" data-closes>Cancel</button>
+    </div>
+  </form>
+</dialog>
+{% endmacro %}
+
+{# One affected customer. Opens to show why, and every event behind the rating. #}
+{% macro person_row(person, incident, base, now) %}
+{% set event = incident.events[person.worst.leg.event_id] %}
+<li data-level="{{ person.level.value }}">
+  <details>
+    <summary>
+      {{ level(person.level) }}
+      <span class="person"><strong>{{ event.customer.name }}</strong><span>{{ damage(person.worst, event, now, bare=true) }}</span></span>
+    </summary>
+    <div class="more">
+      <p>{{ person.level.word }} because: {{ person.worst.reason }}.</p>
+      <ul>{% for rating in person.ratings %}{% set e = incident.events[rating.leg.event_id] %}
+        <li><a href="{{ base }}/events/{{ e.id }}"><code>{{ e.type }}</code></a> <span class="{{ 'needs-you' if rating.leg.gave_up else 'holding' if rating.is_open else 'quiet' }}">{{ "turned away" if rating.leg.gave_up else "held" if rating.is_open else "arrived " ~ lasted(rating.leg.received_at, rating.leg.arrived_at) ~ " late" }}</span></li>{% endfor %}
+      </ul>
+      <a href="{{ base }}/customers/{{ person.customer }}">Everything about {{ event.customer.name }}</a>
+    </div>
+  </details>
+</li>
+{% endmacro %}
+
+{% macro event_row(event, base, pick=false) %}
+<li class="event">
+  {% if pick %}<label class="pick"><input type="checkbox" name="event" value="{{ event.id }}"><span class="unseen">Select event {{ event.id }}</span></label>{% endif %}
+  <a href="{{ base }}/events/{{ event.id }}">
+    <span class="event-what"><strong>{{ event.source }}</strong> <code>{{ event.type | e | replace(".", ".<wbr>" | safe) | replace("/", "/<wbr>" | safe) }}</code></span>
+    <span class="event-who">{% if event.customer %}{{ event.customer.name }}{% if event.order %} <span class="quiet">#{{ event.order }}</span>{% endif %}{% else %}<span class="quiet">No customer</span>{% endif %}</span>
+    <span class="event-legs">{% for leg in event.legs %}{{ leg_line(leg, event.received_at) }}{% endfor %}</span>
+    {{ when(event.received_at) }}
+  </a>
+</li>
+{% endmacro %}
