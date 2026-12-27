@@ -55,7 +55,11 @@ def service(database_url):
 
 
 def worker_pid(supervisor):
-    listing = subprocess.run(["ps", "-axo", "pid=,ppid=,command="], capture_output=True, text=True)
+    listing = subprocess.run(
+        ["ps", "-axww", "-o", "pid=", "-o", "ppid=", "-o", "command="],
+        capture_output=True,
+        text=True,
+    )
     for line in listing.stdout.splitlines():
         pid, parent, command = line.split(None, 2)
         if int(parent) == supervisor.pid and "holdover.worker" in command:
