@@ -184,10 +184,12 @@ async def _now(pool, workspace_id: int) -> dict:
     async with pool.connection() as conn:
         apps = await conn.execute(
             """
-            SELECT d.id, d.name, m.mode,
+            SELECT d.id, d.name, m.mode, d.down_since, d.slots_now,
+                   greatest(0, ceil(extract(epoch FROM d.next_check_at - now())))::int
+                       AS check_in_s,
                    count(v.id) FILTER (WHERE v.state = 'delivered') AS delivered,
                    count(v.id) FILTER (WHERE v.state IN ('pending', 'sending')) AS waiting,
-                   count(v.id) FILTER (WHERE v.state = 'pending' AND v.tries > 0) AS held,
+                   count(v.id) FILTER (WHERE v.state = 'pending' AND v.tries > 0) AS retrying,
                    count(v.id) FILTER (WHERE v.state = 'gave_up') AS gave_up
             FROM destinations d
             LEFT JOIN sample_apps m ON m.destination_id = d.id
@@ -202,7 +204,8 @@ async def _now(pool, workspace_id: int) -> dict:
             """
             SELECT e.id, e.type, e.received_at, e.times_received, s.name AS source,
                    (SELECT json_agg(json_build_object(
-                        'app', d.name, 'state', v.state, 'tries', v.tries,
+                        'app', d.name, 'state', v.state, 'requests', v.attempts_made,
+                        'app_is_down', d.down_since IS NOT NULL,
                         'outcome', last.outcome, 'status', last.status) ORDER BY d.id)
                     FROM deliveries v
                     JOIN destinations d ON d.id = v.destination_id
@@ -236,6 +239,18 @@ async def _now(pool, workspace_id: int) -> dict:
             ("github", "GitHub push"),
         ],
     }
+
+
+@app.post("/apps/{destination_id}/check", dependencies=[Depends(same_site)])
+async def check_now(request: Request, workspace_id: Workspace, destination_id: int):
+    """Look at an app that is down straight away, instead of at the next regular check."""
+    async with request.app.state.pool.connection() as conn:
+        await conn.execute(
+            "UPDATE destinations SET next_check_at = now()"
+            " WHERE id = %s AND workspace_id = %s AND down_since IS NOT NULL",
+            (destination_id, workspace_id),
+        )
+    return await now_fragment(request, workspace_id)
 
 
 # Sandbox

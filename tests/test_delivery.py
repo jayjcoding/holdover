@@ -109,7 +109,9 @@ def test_crash_mid_request_puts_the_event_back(run):
         (204, "accepted"),
         (301, "redirected"),
         (400, "refused"),
-        (404, "refused"),
+        (404, "failed"),
+        (401, "failed"),
+        (422, "refused"),
         (408, "failed"),
         (429, "failed"),
         (500, "failed"),
@@ -130,6 +132,9 @@ def test_schedule_gives_up_at_the_right_time():
 def make_job(**changes):
     values = {
         "delivery_id": 1,
+        "destination_id": 1,
+        "is_check": False,
+        "attempts_made": 1,
         "attempt_id": 1,
         "lease_token": "x",
         "tries": 1,
@@ -237,7 +242,7 @@ def test_an_unreadable_secret_only_hurts_its_own_source(run):
         async with httpx.AsyncClient(transport=transport) as client:
             for job in jobs:
                 reply = await delivery.send(client, space.vault, job)
-                expected = Outcome.FAILED if job.source_kind == "stripe" else Outcome.ACCEPTED
+                expected = Outcome.NOT_SENT if job.source_kind == "stripe" else Outcome.ACCEPTED
                 assert reply.outcome is expected
 
     run(body)

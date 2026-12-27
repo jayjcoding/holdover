@@ -48,6 +48,7 @@ h3 { margin: 0 0 0.6rem; font-size: 1rem; font-weight: 600; }
 code { font: 0.85em var(--mono); overflow-wrap: anywhere; }
 ul, ol { margin: 0; padding: 0; list-style: none; }
 .quiet, time { color: var(--soft); font-size: 0.9rem; }
+.holding time { color: inherit; font-size: inherit; }
 .lede { max-width: 46ch; margin: 1rem 0 0; font-size: 1.15rem; }
 .holding { color: var(--holding); }
 .needs-you { color: var(--needs-you); }
@@ -75,12 +76,13 @@ input[readonly] {
 
 .apps { margin-top: 2rem; border-top: 2px solid var(--ink); }
 .apps li {
-  display: flex; flex-wrap: wrap; gap: 0.25rem 1.5rem;
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.25rem 1.5rem;
   padding: 0.8rem 0; border-bottom: 1px solid var(--rule);
 }
 .apps strong { min-width: 8rem; }
 /* Not set on the whole page: in this typeface it also widens full stops and commas. */
 .apps span { font-variant-numeric: tabular-nums; }
+.apps time { font-variant-numeric: normal; }
 
 .events > li {
   display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 0.35rem 2rem;
@@ -111,6 +113,8 @@ input[readonly] {
 .choices input:checked + span { border-color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); font-weight: 600; }
 .buttons { display: flex; gap: 0.5rem; margin-top: 0.9rem; }
 button.primary { border-color: var(--ink); background: var(--ink); color: var(--paper); font-weight: 600; }
+button.small { min-height: 0; padding: 0.15rem 0.6rem; font-size: 0.9rem; }
+@media (pointer: coarse) { button.small { min-height: 2.75rem; } }
 button:disabled { opacity: 0.5; cursor: progress; }
 :focus-visible, .choices input:focus-visible + span { outline: 3px solid var(--holding); outline-offset: 2px; }
 

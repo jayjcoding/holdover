@@ -139,3 +139,23 @@ def test_stops_cleanly(service):
     supervisor, _ = service
     supervisor.terminate()
     assert supervisor.wait(timeout=15) == 0
+
+
+def test_a_real_outage_heals_itself(service, database_url):
+    _, base = service
+    with httpx.Client(base_url=base, follow_redirects=True, timeout=30) as browser:
+        page = browser.post("/start").text
+        storefront = re.findall(r"/try/apps/(\d+)", page)[0]
+        browser.post(f"/try/apps/{storefront}", data={"mode": "fails"})
+        browser.post("/try/send", data={"kind": "shopify", "count": 40})
+        wait_for(lambda: "Storefront is down" in browser.get("/").text, 10, "it to be noticed")
+
+        def ledger_has_everything():
+            return ">40 arrived<" in browser.get("/now", headers={"hx-request": "true"}).text
+
+        wait_for(ledger_has_everything, 10, "Ledger to get everything meanwhile")
+        browser.post(f"/try/apps/{storefront}", data={"mode": "works"})
+        browser.post(f"/apps/{storefront}/check")
+        wait_for(
+            lambda: "Everything got through" in browser.get("/").text, 15, "the backlog to go out"
+        )

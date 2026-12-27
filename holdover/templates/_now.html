@@ -1,16 +1,25 @@
 {% macro plural(n, one, many) %}{{ n }} {{ one if n == 1 else many }}{% endmacro %}
 {% set lost = apps | sum(attribute="gave_up") %}
-{% set troubled = apps | selectattr("held") | list %}
+{% set down = apps | selectattr("down_since") | list %}
+{% set returning = apps | selectattr("slots_now") | selectattr("waiting") | list %}
+{% set retrying = apps | sum(attribute="retrying") %}
 {% set waiting = apps | sum(attribute="waiting") %}
 {% if worker_silent %}
 <h1 class="needs-you">Delivery has stopped.</h1>
 <p class="lede">New events are still being stored. They will go out when delivery restarts.</p>
+{% elif down %}
+{% set held = down | sum(attribute="waiting") %}
+<h1 class="holding">{{ down | map(attribute="name") | join(" and ") }} {{ "is" if down | length == 1 else "are" }} down.</h1>
+<p class="lede">{% if held %}{{ plural(held, "delivery is", "deliveries are") }} safe and waiting. They go out by themselves when it is back, so there is nothing to do here.{% else %}Nothing is waiting. New events will be held until it is back.{% endif %}</p>
 {% elif lost %}
-<h1 class="needs-you">{{ plural(lost, "event needs", "events need") }} you.</h1>
-<p class="lede">We kept trying and the app kept saying no. The events are safe here.</p>
-{% elif troubled %}
-<h1 class="holding">{{ troubled | map(attribute="name") | join(" and ") }} {{ "isn’t" if troubled | length == 1 else "aren’t" }} accepting events.</h1>
-<p class="lede">{{ plural(troubled | sum(attribute="waiting"), "delivery is", "deliveries are") }} safe and waiting. We keep trying, so there is nothing to do yet.</p>
+<h1 class="needs-you">{{ plural(lost, "delivery needs", "deliveries need") }} you.</h1>
+<p class="lede">We stopped trying because the app kept turning them away. The events are safe here.</p>
+{% elif returning %}
+<h1>{{ returning | map(attribute="name") | join(" and ") }} {{ "is" if returning | length == 1 else "are" }} back.</h1>
+<p class="lede">Sending what was missed, oldest first. {{ returning | sum(attribute="waiting") }} to go.</p>
+{% elif retrying %}
+<h1 class="holding">{{ plural(retrying, "delivery is", "deliveries are") }} being tried again.</h1>
+<p class="lede">The first try did not get through. There is nothing to do yet.</p>
 {% elif not total %}
 <h1>Nothing has arrived yet.</h1>
 <p class="lede">Send a made-up event below and watch where it goes.</p>
@@ -27,8 +36,15 @@
   <li>
     <strong>{{ app.name }}</strong>
     <span>{{ app.delivered }} arrived</span>
-    {% if app.waiting %}<span class="{{ 'holding' if app.held }}">{{ app.waiting }} waiting</span>{% endif %}
+    {% if app.waiting %}<span class="{{ 'holding' if app.down_since or app.retrying }}">{{ app.waiting }} {{ "held" if app.down_since else "waiting" }}</span>{% endif %}
     {% if app.gave_up %}<span class="needs-you">{{ app.gave_up }} gave up</span>{% endif %}
+    {% if app.down_since %}
+    <span class="holding">Down since <time datetime="{{ app.down_since.isoformat() }}">{{ app.down_since.strftime("%H:%M:%S") }} UTC</time></span>
+    {% if app.waiting %}
+    <span class="quiet">{% if app.check_in_s %}Next check in {{ app.check_in_s }} s{% else %}Checking now{% endif %}</span>
+    <button class="small" id="check-{{ app.id }}" hx-post="/apps/{{ app.id }}/check" hx-target="#now">Check now</button>
+    {% endif %}
+    {% endif %}
   </li>
   {% endfor %}
 </ul>
