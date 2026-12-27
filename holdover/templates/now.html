@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% block title %}Now · Holdover{% endblock %}
+{% block body %}
+<header class="top">
+  <p class="name">Holdover</p>
+  <details class="link">
+    <summary>Open on another device</summary>
+    <p>Anyone with this link can see and change this workspace.</p>
+    <input readonly value="{{ workspace_link }}" aria-label="Private link to this workspace">
+  </details>
+</header>
+<main>
+  <div id="now" hx-get="/now" hx-trigger="every 2s [document.visibilityState === 'visible']">
+    {% include "_now.html" %}
+  </div>
+
+  <section class="try" aria-labelledby="try-title">
+    <h2 id="try-title">Try it</h2>
+    <form hx-post="/try/send" hx-target="#sent" hx-disabled-elt="find button">
+      <h3>Send made-up events</h3>
+      <div class="choices">
+        {% for kind, words in sources %}
+        <label><input type="radio" name="kind" value="{{ kind }}" {{ "checked" if loop.first }}><span>{{ words }}</span></label>
+        {% endfor %}
+      </div>
+      <div class="buttons">
+        <button class="primary" name="count" value="1">Send 1</button>
+        <button name="count" value="100">Send 100</button>
+      </div>
+      <p id="sent" class="quiet" role="status"></p>
+    </form>
+    {% for app in apps if app.mode %}
+    <form hx-post="/try/apps/{{ app.id }}" hx-trigger="change" hx-target="#now">
+      <h3>How {{ app.name }} answers</h3>
+      <div class="choices">
+        {% for mode, words in mode_words.items() %}
+        <label><input type="radio" name="mode" value="{{ mode }}" {{ "checked" if mode == app.mode }}><span>{{ words }}</span></label>
+        {% endfor %}
+      </div>
+    </form>
+    {% endfor %}
+  </section>
+
+  <section id="events">{% include "_events.html" %}</section>
+</main>
+{% endblock %}

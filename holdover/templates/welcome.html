@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block body %}
+<main class="welcome">
+  <p class="name">Holdover</p>
+  <h1>Your server went down. Your events didn’t.</h1>
+  <p>Point Stripe, Shopify and GitHub here instead of at your server. Each event is written down
+     before we answer, then passed on to every app that needs it. If an app is down, its events
+     wait here and go out when it is back.</p>
+  <form method="post" action="/start"><button class="primary">Open a workspace</button></form>
+  <p class="quiet">It comes with two sample apps you can break on purpose. No sign-up, made-up data only.</p>
+</main>
+{% endblock %}

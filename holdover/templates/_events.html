@@ -1,0 +1,34 @@
+{% macro plural(n, one, many) %}{{ n }} {{ one if n == 1 else many }}{% endmacro %}
+{% if events %}
+<h2>Latest events</h2>
+<ol class="events">
+  {% for event in events %}
+  <li>
+    <div class="what">
+      <strong>{{ event.source }}</strong>
+      <code>{{ event.type or "no type given" }}</code>
+      {% if event.times_received > 1 %}<span class="quiet">received {{ event.times_received }} times, stored once</span>{% endif %}
+      <time datetime="{{ event.received_at.isoformat() }}">{{ event.received_at.strftime("%H:%M:%S") }} UTC</time>
+    </div>
+    <ul class="legs">
+      {% for leg in event.deliveries or [] %}
+      {% set stuck = leg.state == "pending" and leg.tries %}
+      <li class="{{ 'needs-you' if leg.state == 'gave_up' else 'holding' if stuck }}">
+        <i class="mark {{ 'arrived' if leg.state == 'delivered' else 'stopped' if leg.state == 'gave_up' else 'open' }}" aria-hidden="true"></i>
+        {{ leg.app }}:
+        {% if leg.state == "delivered" %}arrived{% if leg.tries > 1 %} on try {{ leg.tries }}{% endif %}
+        {% elif leg.state == "gave_up" %}gave up after {{ plural(leg.tries, "try", "tries") }}
+        {% elif stuck %}waiting,
+          {% if leg.status %}it answered {{ leg.status }}{% elif leg.outcome == "timed_out" %}no answer in time{% elif leg.outcome == "interrupted" %}we were interrupted{% else %}could not connect{% endif %}
+        {% elif leg.state == "sending" %}sending
+        {% else %}next in line{% endif %}
+      </li>
+      {% else %}
+      <li>Not sent anywhere yet</li>
+      {% endfor %}
+    </ul>
+  </li>
+  {% endfor %}
+</ol>
+{% if total > events | length %}<p class="quiet">Showing the latest {{ events | length }} of {{ total }}.</p>{% endif %}
+{% endif %}

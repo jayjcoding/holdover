@@ -1,0 +1,34 @@
+{% macro plural(n, one, many) %}{{ n }} {{ one if n == 1 else many }}{% endmacro %}
+{% set lost = apps | sum(attribute="gave_up") %}
+{% set troubled = apps | selectattr("held") | list %}
+{% set waiting = apps | sum(attribute="waiting") %}
+{% if worker_silent %}
+<h1 class="needs-you">Delivery has stopped.</h1>
+<p class="lede">New events are still being stored. They will go out when delivery restarts.</p>
+{% elif lost %}
+<h1 class="needs-you">{{ plural(lost, "event needs", "events need") }} you.</h1>
+<p class="lede">We kept trying and the app kept saying no. The events are safe here.</p>
+{% elif troubled %}
+<h1 class="holding">{{ troubled | map(attribute="name") | join(" and ") }} {{ "isn’t" if troubled | length == 1 else "aren’t" }} accepting events.</h1>
+<p class="lede">{{ plural(troubled | sum(attribute="waiting"), "delivery is", "deliveries are") }} safe and waiting. We keep trying, so there is nothing to do yet.</p>
+{% elif not total %}
+<h1>Nothing has arrived yet.</h1>
+<p class="lede">Send a made-up event below and watch where it goes.</p>
+{% elif waiting %}
+<h1>Passing on {{ plural(waiting, "delivery", "deliveries") }}.</h1>
+<p class="lede">Nothing is stuck.</p>
+{% else %}
+<h1>Everything got through.</h1>
+<p class="lede">{{ plural(total, "event", "events") }} received, all accepted by every app.</p>
+{% endif %}
+
+<ul class="apps">
+  {% for app in apps %}
+  <li>
+    <strong>{{ app.name }}</strong>
+    <span>{{ app.delivered }} arrived</span>
+    {% if app.waiting %}<span class="{{ 'holding' if app.held }}">{{ app.waiting }} waiting</span>{% endif %}
+    {% if app.gave_up %}<span class="needs-you">{{ app.gave_up }} gave up</span>{% endif %}
+  </li>
+  {% endfor %}
+</ul>
