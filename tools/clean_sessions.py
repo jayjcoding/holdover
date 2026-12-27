@@ -123,7 +123,8 @@ def main():
         kept, dropped = clean_file(source, target, terms)
         problems = leftovers(target, terms)
         failed = failed or bool(problems)
-        print(f"{target}: kept {kept}, dropped {dropped}, {'STILL FOUND ' + str(problems) if problems else 'clean'}")
+        verdict = f"STILL FOUND {problems}" if problems else "clean"
+        print(f"{target}: kept {kept}, dropped {dropped}, {verdict}")
     if failed:
         sys.exit("Private details remain. Do not commit these files.")
     print("Now read the result yourself before committing. A script cannot spot everything.")

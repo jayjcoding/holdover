@@ -1,0 +1,13 @@
+# Render blueprint: one free web service running both the web and worker processes.
+services:
+  - type: web
+    name: holdover
+    runtime: docker
+    plan: free
+    region: singapore
+    healthCheckPath: /alive
+    envVars:
+      - key: DATABASE_URL
+        sync: false # paste the Supabase session pooler address when asked
+      - key: APP_SECRET
+        generateValue: true
