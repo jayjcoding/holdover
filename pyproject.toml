@@ -1,0 +1,33 @@
+[project]
+name = "holdover"
+version = "0.1.0"
+description = "Holds your webhooks while your app is down, and tells you who was affected."
+requires-python = ">=3.13"
+dependencies = [
+    "cryptography",
+    "fastapi",
+    "httpx",
+    "jinja2",
+    "psycopg[binary,pool]",
+    "python-multipart",
+    "uvicorn",
+]
+
+[dependency-groups]
+dev = [
+    "pytest",
+    "pytest-xdist>=3.9.0",
+    "ruff",
+    "stripe",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "-n 4 --dist worksteal"
+
+[tool.ruff]
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "ASYNC"]

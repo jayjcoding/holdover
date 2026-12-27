@@ -1,0 +1,9 @@
+# Local Postgres for development and tests.
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_PASSWORD: holdover
+      POSTGRES_DB: holdover
+    ports: ["55432:5432"]
+    command: ["postgres", "-c", "max_connections=200"]
