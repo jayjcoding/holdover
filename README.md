@@ -4,8 +4,9 @@ Holdover sits between the services that send you events (Stripe, Shopify, GitHub
 It stores each event before answering, passes it on to every app that needs it, and holds events
 for an app that is down until it is back.
 
-**Status:** step 1 of 7. Events are received, checked, stored, passed on and retried, with sample
-apps to try it on. Incidents, customer impact, recovery and alerts come next. See [PLAN.md](PLAN.md).
+**Status:** step 2 of 7. Events are received, checked, stored, passed on and retried. When an app
+goes down its events are held, and released gradually once it is back. There are sample apps to try
+this on. Incidents, customer impact, recovery and alerts come next. See [PLAN.md](PLAN.md).
 
 ## Run it
 

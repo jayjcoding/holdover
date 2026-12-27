@@ -217,18 +217,18 @@ Delivery states: `pending → sending → delivered`, or back to `pending`, or `
 | Result | Meaning | Action |
 |---|---|---|
 | 2xx | Accepted | Done |
-| Connection refused, DNS or TLS error, 5xx, 408 | App may be down | Retry, count towards "down" |
+| Connection refused, DNS or TLS error, 5xx, 408, and any 4xx not listed below | App may be down. A broken deploy answers 404 to everything, an expired key 401 | Retry, count towards "down" |
 | Timeout (10 s default, 30 s max, total not per read) | **Unknown**: the app may have processed it | Retry, count towards "down", say so in the UI |
 | 429 or 503 with `Retry-After` | Asked to slow down | Wait as told, max 1 hour, halve concurrency |
-| Other 4xx | App is up but refuses *this event* | 3 tries, then tell her. Does not count towards "down" |
-| 3xx | Wrong URL | Not followed. "Your app redirected us to X. Update the URL" |
+| 400, 409, 413, 415, 422 | App is up but refuses *this event* | 3 tries, then tell her. Does not count towards "down" |
+| 3xx | Wrong URL | Not followed, counts towards "down". "Your app redirected us to X. Update the URL" |
 
 **Retry schedule** (with jitter): 10 s, 30 s, 1 m, 2 m, 5 m, 5 m, 5 m, 10 m, 15 m, 30 m, 1 h, 2 h, 4 h, 8 h. That is 15 tries over about 16 hours, then `gave_up` and an alert.
 
 **When an app is down**
 - *Trigger:* 5 failures in a row across at least 3 different events, with no success between. One poisonous event can never mark an app down.
 - *While down:* stop sending everything. Try **one** held event every 30 s for 10 minutes, then every minute, easing to every 5 minutes. These checks do not use up the event's tries. Rotate which event is used, so a bad one cannot keep the lane shut.
-- *On first success:* release all held events, oldest first, starting at 1 at a time and doubling as successes continue. A recovering app is not flattened by its own backlog.
+- *On first success:* release all held events, oldest first, starting at 1 at a time and rising with each success. A recovering app is not flattened by its own backlog.
 
 This makes a 20-minute outage recover within about a minute of the app's return, instead of waiting out each event's backoff.
 
