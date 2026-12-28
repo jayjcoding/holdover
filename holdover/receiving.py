@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from psycopg.types.json import Jsonb
 from psycopg_pool import AsyncConnectionPool
 
-from . import senders
+from . import senders, subject
 from .vault import Vault
 
 
@@ -46,13 +46,15 @@ async def receive(
         if source["secret"] is not None:
             secret = vault.unlock(source["secret"])
             if not senders.is_authentic(source["kind"], secret, headers, body):
-                raise BadSignature
+                raise BadSignature(source["id"])
 
         sender_id, event_type = senders.identify(source["kind"], headers, body)
+        about = subject.read(source["kind"], body)
         inserted = await conn.execute(
             """
-            INSERT INTO events (workspace_id, source_id, sender_id, type, headers, body)
-            VALUES (%s, %s, %s, %s, %s, %s)
+            INSERT INTO events (workspace_id, source_id, sender_id, type, headers, body,
+                                customer_email, customer_name, order_ref, amount_minor, currency)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
             ON CONFLICT (source_id, sender_id) DO NOTHING
             RETURNING id
             """,
@@ -63,6 +65,11 @@ async def receive(
                 event_type,
                 Jsonb(_storable(raw_headers)),
                 body,
+                about.customer_email,
+                about.customer_name,
+                about.order_ref,
+                about.amount_minor,
+                about.currency,
             ),
         )
         event = await inserted.fetchone()
@@ -85,6 +92,15 @@ async def receive(
             (event["id"], source["id"]),
         )
         return Stored(event["id"], duplicate=False)
+
+
+async def count_refusal(pool: AsyncConnectionPool, source_id: int) -> None:
+    """A wrong signature usually means a wrong secret, so the owner needs to hear about it."""
+    async with pool.connection() as conn:
+        await conn.execute(
+            "UPDATE sources SET refused = refused + 1, last_refused_at = now() WHERE id = %s",
+            (source_id,),
+        )
 
 
 def _storable(raw_headers: list[tuple[str, str]]) -> list[list[str]]:
