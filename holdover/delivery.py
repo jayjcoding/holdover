@@ -107,7 +107,7 @@ async def claim(pool: AsyncConnectionPool, limit: int) -> list[Job]:
             """
             WITH waiting AS MATERIALIZED (
                 SELECT * FROM destinations d
-                WHERE EXISTS (
+                WHERE d.paused_at IS NULL AND d.removed_at IS NULL AND EXISTS (
                     SELECT FROM deliveries p WHERE p.destination_id = d.id AND p.state = 'pending'
                 )
             ),
@@ -148,19 +148,23 @@ async def claim(pool: AsyncConnectionPool, limit: int) -> list[Job]:
             leased AS (
                 UPDATE deliveries d
                 SET state = 'sending',
+                    asked_at = NULL,
                     tries = d.tries + CASE WHEN picked.is_check THEN 0 ELSE 1 END,
                     attempts_made = d.attempts_made + 1,
                     last_attempt_at = now(),
                     lease_token = gen_random_uuid(),
                     lease_until = now() + make_interval(secs => app.timeout_s + %(margin)s)
-                FROM picked, destinations app
+                FROM picked, destinations app, deliveries before
                 WHERE d.id = picked.id AND app.id = d.destination_id AND d.state = 'pending'
+                  AND before.id = d.id
                 RETURNING d.id, d.event_id, d.destination_id, picked.is_check, d.tries,
+                          before.asked_at IS NOT NULL AS was_asked,
                           d.attempts_made, d.lease_token, app.url, app.timeout_s
             ),
             started AS (
                 INSERT INTO attempts (delivery_id, number, trigger, lease_token, url)
-                SELECT id, attempts_made, CASE WHEN is_check THEN 'check' ELSE 'auto' END,
+                SELECT id, attempts_made, CASE WHEN is_check THEN 'check'
+                                                WHEN was_asked THEN 'manual' ELSE 'auto' END,
                        lease_token, url
                 FROM leased
                 RETURNING id, delivery_id
@@ -380,6 +384,8 @@ async def record(pool: AsyncConnectionPool, job: Job, reply: Reply) -> None:
                 tries = %(tries)s,
                 next_attempt_at = now() + make_interval(secs => %(wait)s),
                 finished_at = CASE WHEN %(state)s <> 'pending' THEN now() END,
+                first_delivered_at = coalesce(first_delivered_at,
+                                              CASE WHEN %(accepted)s THEN now() END),
                 lease_token = NULL, lease_until = NULL
             WHERE id = %(id)s
               AND (lease_token = %(lease)s OR (%(accepted)s AND state <> 'delivered'))
@@ -401,7 +407,8 @@ async def _update_health(conn: AsyncConnection, job: Job, reply: Reply) -> bool:
         """
         SELECT down_since, failing_since, failures, failing_events, next_check_at, hold_until,
                slots_now, max_in_flight, now() AS now
-        FROM destinations WHERE id = %s FOR UPDATE
+        FROM destinations WHERE id = %s
+        FOR NO KEY UPDATE  -- the plain kind would make new events wait for us
         """,
         (job.destination_id,),
     )
