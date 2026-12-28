@@ -75,7 +75,7 @@ def test_killing_the_worker_mid_delivery_loses_nothing(service, database_url):
     ):
         page = browser.post("/start").text
         assert "Nothing has arrived yet" in page
-        ledger = int(re.findall(r"/try/apps/(\d+)", page)[1])
+        ledger = int(re.findall(r"/try/apps/(\d+)", browser.get("/try").text)[1])
         browser.post(f"/try/apps/{ledger}", data={"mode": "slow"})
         # A shorter timeout means a shorter lease, so less waiting for it to run out.
         conn.execute("UPDATE destinations SET timeout_s = 2")
@@ -144,8 +144,8 @@ def test_stops_cleanly(service):
 def test_a_real_outage_heals_itself(service, database_url):
     _, base = service
     with httpx.Client(base_url=base, follow_redirects=True, timeout=30) as browser:
-        page = browser.post("/start").text
-        storefront = re.findall(r"/try/apps/(\d+)", page)[0]
+        browser.post("/start")
+        storefront = re.findall(r"/try/apps/(\d+)", browser.get("/try").text)[0]
         browser.post(f"/try/apps/{storefront}", data={"mode": "fails"})
         browser.post("/try/send", data={"kind": "shopify", "count": 40})
         wait_for(lambda: "Storefront is down" in browser.get("/").text, 10, "it to be noticed")

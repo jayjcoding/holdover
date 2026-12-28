@@ -1,0 +1,8 @@
+{% import "pages/_parts.html" as ui %}
+<table>
+  <thead><tr><th>App</th><th>Requests</th><th>Events it accepted</th><th>Accepted twice</th><th>Holdover says arrived</th></tr></thead>
+  <tbody>{% for app in samples %}
+    <tr><th scope="row">{{ app.name }}{% if app.down_since %} <span class="holding">down</span>{% elif app.paused_at %} <span class="holding">paused</span>{% endif %}</th><td data-is="Requests">{{ "{:,}".format(app.requests) }}</td><td data-is="Events it accepted">{{ "{:,}".format(app.accepted) }}</td><td data-is="Accepted twice">{{ "{:,}".format(app.repeated) }}</td><td data-is="Holdover says arrived">{{ "{:,}".format(app.we_say) }}</td></tr>
+  {% endfor %}</tbody>
+</table>
+{% for app in samples if app.mode == "nap" %}<p class="holding">{{ app.name }} comes back by itself at {{ ui.when(app.works_again_at, true) }}.</p>{% endfor %}

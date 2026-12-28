@@ -1,0 +1,17 @@
+{% import "pages/_parts.html" as ui %}
+{% set r = recovery %}
+{% set moving = r.to_go > r.held %}
+<div class="notice" id="recovery" {% if r.to_go %}hx-get="/recoveries/{{ r.id }}" hx-trigger="every 2s" hx-swap="outerHTML"{% endif %}>
+  <p role="status">
+    {% if not r.started and not r.already_waiting %}Nothing to send. The apps already have {{ "it" if r.started == 1 else "everything you chose" }}.
+    {% elif r.stopped_at %}<strong>Stopped.</strong> {{ "{:,}".format(r.arrived) }} of {{ "{:,}".format(r.started) }} had arrived. The rest are as they were.
+    {% elif r.started and not r.to_go and not r.gave_up %}<strong>{{ "It arrived." if r.started == 1 else "All " ~ "{:,}".format(r.started) ~ " arrived." }}</strong>
+    {% elif r.started and not r.to_go %}<strong class="needs-you">{{ "{:,}".format(r.gave_up) }} did not get through.</strong> {{ "{:,}".format(r.arrived) }} of {{ "{:,}".format(r.started) }} arrived. Open one to see what the app answered.
+    {% elif r.started %}<strong>Sending again: {{ "{:,}".format(r.arrived) }} of {{ "{:,}".format(r.started) }} arrived.</strong>
+      {% if r.held %}{{ r.held_by | join(" and ") }} {{ "is" if r.held_by | length == 1 else "are" }} not taking events, so {{ "{:,}".format(r.held) }} will wait here until {{ "it is" if r.held_by | length == 1 else "they are" }} back.{% endif %}
+      {% if r.gave_up %}<span class="needs-you">{{ "{:,}".format(r.gave_up) }} did not get through.</span>{% endif %}
+    {% endif %}
+    {% if r.already_waiting %}{{ ui.plural(r.already_waiting, "was already on its way, so we moved it", "were already on their way, so we moved them") }} to the front.{% endif %}
+  </p>
+  {% if r.to_go > 1 %}<button class="small" hx-post="/recoveries/{{ r.id }}/stop" hx-target="#recovery" hx-swap="outerHTML">Stop the rest</button>{% endif %}
+</div>

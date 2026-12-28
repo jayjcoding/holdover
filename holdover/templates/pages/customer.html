@@ -6,7 +6,7 @@
 <h1 class="page">{{ person.name }}</h1>
 <p class="contact"><code>{{ person.email }}</code> <button class="small" data-copies="{{ person.email }}">Copy email</button></p>
 {% if open %}
-<p class="lede">{{ ui.plural(open | length, "thing has", "things have") }} not reached one of your apps.</p>
+<p class="lede">{{ ui.plural(open | length, "event has", "events have") }} not reached one of your apps.</p>
 {% elif trouble %}
 <p class="lede">Everything has arrived, though some of it was late.</p>
 {% else %}
@@ -19,6 +19,6 @@
   {% endfor %}
 </ul>
 {% endif %}
-<h2>All {{ ui.plural(theirs | length, "event", "events") }}, newest first</h2>
+<h2>{{ "Latest" if theirs | length >= most else "All" }} {{ ui.plural(theirs | length, "event", "events") }}, newest first</h2>
 <ol class="rows">{% for event in theirs %}{{ ui.event_row(event, base) }}{% endfor %}</ol>
 {% endblock %}

@@ -1,21 +1,32 @@
 {% extends "pages/_layout.html" %}
 {% block title %}Setup · Holdover{% endblock %}
+{% macro senders(chosen) %}
+<fieldset><legend>Gets events from</legend>{% for source in sources %}<label class="option"><input type="checkbox" name="from" value="{{ source.id }}" {{ "checked" if chosen is none or source.id in chosen }}> <span>{{ source.name }}</span></label>{% endfor %}</fieldset>
+{% endmacro %}
 {% block main %}
 <h1 class="page">Setup</h1>
-<nav class="chips" aria-label="On this page"><a class="chip" href="#senders">Senders</a><a class="chip" href="#your-apps">Apps</a><a class="chip" href="#alerts">Alerts</a><a class="chip" href="#access">Access</a></nav>
+<nav class="chips" aria-label="On this page"><a class="chip" href="#senders">Senders</a><a class="chip" href="#your-apps">Apps</a><a class="chip" href="#access">Access</a></nav>
 
 <section id="senders">
   <h2>Senders</h2>
-  <p class="intro">Paste each address into the service that sends you events, in place of your own server’s.</p>
+  <p class="intro">Paste each address into the service that sends you events, in place of your own server’s. Then save its signing secret here, so we can tell its events from fakes.</p>
   <ul class="rows">
     {% for source in sources %}
+    {% set address = base_url ~ "/in/" ~ source.url_key %}
     <li class="source">
-      <strong>{{ source.kind }}</strong>
-      <span class="address"><input readonly aria-label="Address for {{ source.kind }}" value="https://holdover.example.com/in/{{ source.key }}"><button class="small" data-copies="https://holdover.example.com/in/{{ source.key }}">Copy</button></span>
-      <span class="quiet">{% if source.where %}In {{ source.kind }}: {{ source.where }}{% else %}Not signed, so anyone with the address can send{% endif %}</span>
-      <details><summary>{{ "Signing secret" if source.signed else "Settings" }}</summary>
-        <form method="post" action="{{ base }}/sources"><label>{{ "Paste the secret " ~ source.kind ~ " gives you" if source.signed else "Name" }}<input name="secret" {{ 'type=password placeholder=Saved autocomplete=off' if source.signed else 'value=Other' }}></label><button>Save</button></form>
+      <strong>{{ source.name }}</strong>
+      <span class="address"><input readonly aria-label="Address for {{ source.name }}" value="{{ address }}"><button class="small" data-copies="{{ address }}">Copy</button></span>
+      <span class="quiet">{% if where_to_paste[source.kind] %}In {{ source.name }}: {{ where_to_paste[source.kind] }}{% else %}Not signed, so anyone with the address can send{% endif %}</span>
+      {% if source.refused %}<p class="needs-you wide">{{ ui.plural(source.refused, "request was", "requests were") }} refused, the last at {{ ui.when(source.last_refused_at) }}. {{ "Save the signing secret below to accept them." if source.secret_is_ours else "The signature did not match, so check the secret below." }}</p>{% endif %}
+      {% if source.signed %}
+      <details {{ "open" if source.refused }}><summary>{{ "Signing secret: not saved yet" if source.secret_is_ours else "Signing secret: saved" }}</summary>
+        <form method="post" action="/sources/{{ source.id }}/secret">
+          <label>{{ secret_words[source.kind] }}<input name="secret" type="password" autocomplete="off" required maxlength="500" placeholder="{{ '' if source.secret_is_ours else 'Saved. Type a new one to replace it' }}"></label>
+          {% if source.secret_is_ours %}<p class="quiet">Until then, only made-up events from Try it are accepted here.</p>{% endif %}
+          <button>Save secret</button>
+        </form>
       </details>
+      {% endif %}
     </li>
     {% endfor %}
   </ul>
@@ -24,43 +35,46 @@
 <section id="your-apps">
   <h2>Apps</h2>
   <p class="intro">Every app gets its own copy of each event. Trouble in one never holds up another.</p>
-  <ul class="rows">
+  {% if apps %}<ul class="rows">
     {% for app in apps %}
+    {% set typed = problem if problem.app == app.id else none %}
     <li class="source">
       <strong>{{ app.name }}</strong>
-      <code>{{ app.url }}</code>
-      <span class="{{ 'holding' if app.down_since else 'quiet' }}">{% if app.down_since %}Down since {{ ui.when(app.down_since) }}{% else %}Accepting events{% endif %}</span>
-      <details><summary>Settings</summary>
-        <form method="post" action="{{ base }}/apps/{{ app.id }}">
-          <label>Name<input name="name" value="{{ app.name }}"></label>
-          <label>Address<input name="url" type="url" value="{{ app.url }}"></label>
-          <label>Wait for an answer, seconds<input name="timeout" type="number" min="1" max="30" value="10"></label>
-          <label>Most requests at once<input name="slots" type="number" min="1" max="50" value="5"></label>
-          <fieldset><legend>Gets events from</legend>{% for source in sources %}<label class="option"><input type="checkbox" name="from" checked> <span>{{ source.kind }}</span></label>{% endfor %}</fieldset>
-          <div class="buttons"><button class="primary">Save</button><button name="do" value="pause">Pause, and hold its events</button><button type="button" class="needs-you" data-opens="remove-{{ app.id }}">Remove</button></div>
+      {% if app.is_sample %}<span>A sample app, for trying things out</span>{% else %}<code>{{ app.url }}</code>{% endif %}
+      <span class="{{ 'holding' if app.down_since or app.paused_at else 'quiet' }}">{% if app.paused_at %}Paused since {{ ui.when(app.paused_at) }}{% elif app.down_since %}Down since {{ ui.when(app.down_since) }}{% else %}On{% endif %}</span>
+      {% if app.paused_at %}<form class="wide" method="post" action="/apps/{{ app.id }}/resume"><button class="primary">Resume{% if app.waiting %} and send {{ ui.plural(app.waiting, "held event", "held events") }}{% endif %}</button></form>{% endif %}
+      <details {{ "open" if typed }}><summary>Settings</summary>
+        <form method="post" action="/apps/{{ app.id }}">
+          {% if typed %}<p class="needs-you" role="alert">{{ typed.words }}</p>{% endif %}
+          <label>Name<input name="name" value="{{ typed.name if typed else app.name }}" required maxlength="60"></label>
+          {% if not app.is_sample %}<label>Address<input name="url" type="url" value="{{ typed.url if typed else app.url }}" required maxlength="2000"></label>{% endif %}
+          <label>Wait for an answer, seconds<input name="timeout_s" type="number" min="1" max="30" value="{{ app.timeout_s }}" required></label>
+          <label>Most requests at once<input name="slots" type="number" min="1" max="50" value="{{ app.max_in_flight }}" required></label>
+          {{ senders(app.senders) }}
+          <div class="buttons"><button class="primary">Save</button>{% if not app.paused_at %}<button formaction="/apps/{{ app.id }}/pause" formnovalidate>Pause, and hold its events</button>{% endif %}<button type="button" class="needs-you" data-opens="remove-{{ app.id }}">Remove</button></div>
         </form>
       </details>
     </li>
     {% endfor %}
-  </ul>
-  {% for app in apps %}{% call ui.confirm("remove-" ~ app.id, "Remove " ~ app.name ~ "?", base ~ "/apps/" ~ app.id ~ "/remove", "Remove " ~ app.name) %}<p>{% if app.held %}{{ ui.plural(app.held, "held event", "held events") }} will not be sent to it. {% endif %}The history of what it received is kept.</p>{% endcall %}{% endfor %}
-  <details class="add"><summary class="button">Add an app</summary>
-    <form method="post" action="{{ base }}/apps"><label>Name<input name="name" placeholder="Warehouse"></label><label>Address<input name="url" type="url" placeholder="https://"></label><button class="primary">Add app</button></form>
+  </ul>{% else %}<p>No apps yet. Events are stored here, but go nowhere.</p>{% endif %}
+  {% for app in apps %}{% call ui.confirm("remove-" ~ app.id, "Remove " ~ app.name ~ "?", "/apps/" ~ app.id ~ "/remove", "Remove " ~ app.name) %}<p>{% if app.waiting %}{{ ui.plural(app.waiting, "event that is still waiting", "events that are still waiting") }} will not be sent to it. {% endif %}The history of what it received is kept.</p>{% endcall %}{% endfor %}
+  {% if apps | length < most_apps %}
+  {% set typed = problem if problem.app == "new" else none %}
+  <details class="add" {{ "open" if typed }}><summary class="button">Add an app</summary>
+    <form method="post" action="/apps">
+      {% if typed %}<p class="needs-you" role="alert">{{ typed.words }}</p>{% endif %}
+      <label>Name<input name="name" placeholder="Warehouse" required maxlength="60" value="{{ typed.name if typed }}"></label>
+      <label>Address<input name="url" type="url" placeholder="https://" required maxlength="2000" value="{{ typed.url if typed }}"></label>
+      {{ senders(typed.senders if typed else none) }}
+      <button class="primary">Add app</button>
+    </form>
   </details>
-</section>
-
-<section id="alerts">
-  <h2>Alerts</h2>
-  <p class="intro">We tell you when an app has been down for 10 minutes, or 5 if a customer is at High, and when an event needs you. Short outages that heal are only recorded.</p>
-  <ul class="rows">
-    <li class="source"><strong>This device</strong><span>Notifications, even with this page closed</span><button data-notify>Notify me</button></li>
-    <li class="source"><strong>Slack or Discord</strong><form method="post" action="{{ base }}/alerts" class="inline"><label class="unseen" for="hook">Webhook address</label><input id="hook" name="url" type="url" placeholder="https://hooks.slack.com/…"><button>Save</button><button name="do" value="test">Send a test</button></form></li>
-  </ul>
+  {% else %}<p class="quiet">You have {{ most_apps }} apps, which is the most a workspace can have.</p>{% endif %}
 </section>
 
 <section id="access">
   <h2>Access</h2>
-  <p class="intro">Open this private link on your phone to see the same workspace. Anyone who has it can see and change everything here.</p>
-  <span class="address"><input readonly aria-label="Private link" value="https://holdover.example.com/w/4kT9…"><button class="small" data-copies="https://holdover.example.com/w/4kT9">Copy</button></span>
+  <p class="intro">Open this private link on your phone to see the same workspace. Anyone who has it can see and change everything here. Keep it somewhere safe, because it is the only way back in.</p>
+  <span class="address"><input readonly aria-label="Private link" value="{{ workspace_link }}"><button class="small" data-copies="{{ workspace_link }}">Copy</button></span>
 </section>
 {% endblock %}

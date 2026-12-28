@@ -16,7 +16,21 @@ function localTimes(root) {
 }
 
 localTimes(document);
-document.addEventListener("htmx:afterSwap", (event) => localTimes(event.target));
+
+// Live updates replace part of the page. Keep whatever the reader had opened or closed.
+let wasOpen = new Map();
+document.addEventListener("htmx:beforeSwap", (event) => {
+  const details = event.target.querySelectorAll("details[id]");
+  wasOpen = new Map([...details].map((each) => [each.id, each.open]));
+});
+document.addEventListener("htmx:afterSwap", (event) => {
+  localTimes(document);
+  for (const [id, open] of wasOpen) {
+    const details = document.getElementById(id);
+    if (details) details.open = open;
+  }
+  wasOpen.clear();
+});
 
 // If we lose the server, say so, rather than show old news as if it were current.
 const offline = document.getElementById("offline");

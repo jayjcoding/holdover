@@ -6,7 +6,8 @@ from holdover import samples, senders, web
 
 
 def signed(space, kind):
-    headers, body = samples.build(kind)
+    sample = samples.build(kind)[0]
+    headers, body = sample.headers, sample.body
     return headers | senders.sign(kind, space.secret(kind), body), body
 
 

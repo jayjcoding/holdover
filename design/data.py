@@ -248,11 +248,3 @@ def _apps(now, down, events) -> list[dict]:
          "sample": True, "mode": "fails" if down and app == "Storefront" else "works"}
         for n, app in enumerate(APPS, 1)
     ]  # fmt: skip
-
-
-SOURCES = [
-    {"kind": "Stripe", "key": "q7Yt0fKx2mVb", "signed": True, "where": "Developers > Webhooks"},
-    {"kind": "Shopify", "key": "Zr4nLw81sHcd", "signed": True, "where": "Settings > Notifications"},
-    {"kind": "GitHub", "key": "m0PeXu93aTgk", "signed": True, "where": "Settings > Webhooks"},
-    {"kind": "Anything else", "key": "e5JbCi67oRvf", "signed": False, "where": None},
-]

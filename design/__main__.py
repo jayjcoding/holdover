@@ -1,6 +1,5 @@
-"""Look at every screen with made-up data:  uv run python -m design   (http://127.0.0.1:8200)"""
+"""Look at the screens not yet on real data:  uv run python -m design   (http://127.0.0.1:8200)"""
 
-from datetime import timedelta
 from pathlib import Path
 
 import uvicorn
@@ -23,8 +22,11 @@ def show(request: Request, state: str, template: str, **more) -> HTMLResponse:
     night = data.build(state)
     context = {
         "base": f"/{state}", "preview": data.STATES, "preview_state": state,
-        "path": request.url.path.removeprefix(f"/{state}"), "query": request.url.query,
-        "done": request.query_params.get("done"), "Level": impact.Level, **night,
+        "path": request.url.path.removeprefix(f"/{state}"),
+        "places": [("", "Now"), ("/incidents", "Incidents")],
+        "needs_you": sum(app["gave_up"] for app in night["apps"]),
+        "notice": request.query_params.get("done") and "This is only a preview. Nothing was sent.",
+        "Level": impact.Level, **night,
     }  # fmt: skip
     return templates.TemplateResponse(request, f"pages/{template}.html", context | more)
 
@@ -61,77 +63,9 @@ def incident(request: Request, state: str, number: int):
     return show(request, state, "incident", incident=found)
 
 
-@app.get("/{state}/events")
-def events(request: Request, state: str, q: str = "", status: str = "", app: str = "",
-           source: str = "", page: int = 1):  # fmt: skip
-    found = [e for e in data.build(state)["events"] if matches(e, q, app, source)]
-    counts = {s: sum(has(e, s, app) for e in found) for s in ("gave_up", "held", "delivered")}
-    total, found = len(found), [e for e in found if not status or has(e, status, app)]
-    return show(
-        request, state, "events", found=found[(page - 1) * 25 : page * 25], matching=len(found),
-        total=total, counts=counts, page=page, filters={"q": q, "status": status, "app": app,
-                                                        "source": source},
-    )  # fmt: skip
-
-
-def has(event, status, app) -> bool:
-    legs = [leg for leg in event["legs"] if not app or leg["app"] == app]
-    if status == "delivered":
-        return all(leg["state"] == "delivered" for leg in legs)
-    return any(leg["state"] == status for leg in legs)
-
-
-def matches(event, q, app, source) -> bool:
-    person = event["customer"] or {"name": "", "email": ""}
-    text = f"{event['id']} {event['type']} #{event['order']} {person['name']} {person['email']}"
-    return q.strip().lower() in text.lower() and source in ("", event["source"])
-
-
-@app.get("/{state}/events/{number}")
-def event(request: Request, state: str, number: int):
-    found = next((e for e in data.build(state)["events"] if e["id"] == number), None)
-    if found is None:
-        return RedirectResponse(f"/{state}/events")
-    return show(request, state, "event", event=found)
-
-
-@app.get("/{state}/find")
-def find(request: Request, state: str, q: str = ""):
-    """One box for everything: an event ID opens the event, one person opens their page."""
-    q = q.strip()
-    night = data.build(state)
-    if any(str(e["id"]) == q for e in night["events"]):
-        return RedirectResponse(f"/{state}/events/{q}")
-    people = {e["customer"]["email"] for e in night["events"]
-              if e["customer"] and matches(e, q, "", "")}  # fmt: skip
-    if q and len(people) == 1:
-        return RedirectResponse(f"/{state}/customers/{people.pop()}")
-    return RedirectResponse(f"/{state}/events?q={q}")
-
-
-@app.get("/{state}/customers/{email}")
-def customer(request: Request, state: str, email: str):
-    night = data.build(state)
-    theirs = [e for e in night["events"] if e["customer"] and e["customer"]["email"] == email]
-    if not theirs:
-        return RedirectResponse(f"/{state}/events?q={email}")
-    legs = [data.as_impact(e, app) for e in theirs for app in data.APPS]
-    people, _ = impact.affected(legs, night["now"])
-    late = timedelta(minutes=1)
-    trouble = [r for r in people[0].ratings
-               if r.is_open or r.leg.arrived_at - r.leg.received_at > late]  # fmt: skip
-    return show(request, state, "customer", person=theirs[0]["customer"], theirs=theirs,
-                trouble=trouble, by_id={e["id"]: e for e in theirs})  # fmt: skip
-
-
-@app.get("/{state}/setup")
-def setup(request: Request, state: str):
-    return show(request, state, "setup", sources=data.SOURCES)
-
-
-@app.get("/{state}/try")
-def try_it(request: Request, state: str):
-    return show(request, state, "try")
+@app.get("/{state}/{rest:path}")
+def now_real(state: str, rest: str):
+    return PlainTextResponse(f"/{rest} now runs on real data. Start it with: python -m holdover")
 
 
 @app.post("/{state}/{rest:path}")

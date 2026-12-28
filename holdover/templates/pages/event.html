@@ -1,45 +1,37 @@
 {% extends "pages/_layout.html" %}
 {% block title %}Event {{ event.id }} · Holdover{% endblock %}
 {% block main %}
-<p class="crumb"><a href="{{ base }}/events">Events</a></p>
-<h1 class="page">{{ event.source }} <code>{{ event.type }}</code></h1>
+<p class="crumb"><a href="/events">Events</a></p>
+<h1 class="page">{{ event.source }} <code>{{ event.type or "no type given" }}</code></h1>
+{% if recovery %}{% include "pages/_recovery.html" %}{% endif %}
 <dl class="facts">
-  {% if event.customer %}<div><dt>Customer</dt><dd><a href="{{ base }}/customers/{{ event.customer.email }}">{{ event.customer.name }}</a></dd></div>
-  <div><dt>Order</dt><dd>#{{ event.order }}</dd></div>{% endif %}
+  {% if event.customer %}<div><dt>Customer</dt><dd>{% if event.customer.email %}<a href="/customers/{{ event.customer.email | urlencode }}">{{ event.customer.name }}</a>{% else %}{{ event.customer.name }}{% endif %}</dd></div>{% endif %}
+  {% if event.order %}<div><dt>Order</dt><dd><a href="/events?q=%23{{ event.order | urlencode }}">#{{ event.order }}</a></dd></div>{% endif %}
   {% if event.amount %}<div><dt>Amount</dt><dd>{{ event.amount }}</dd></div>{% endif %}
   <div><dt>Arrived here</dt><dd>{{ ui.when(event.received_at, true) }}{% if event.times_received > 1 %} <span class="quiet">(sent {{ event.times_received }} times, stored once)</span>{% endif %}</dd></div>
   <div><dt>Event ID</dt><dd><code>{{ event.id }}</code></dd></div>
+  {% if event.sender_id %}<div><dt>{{ event.source }}’s ID</dt><dd><code>{{ event.sender_id }}</code></dd></div>{% endif %}
 </dl>
 
 <h2>Where it went</h2>
-<div class="journeys">
-  {% for leg in event.legs %}
-  <section class="journey" aria-labelledby="leg-{{ loop.index }}">
-    <div class="heading">
-      <h3 id="leg-{{ loop.index }}">{{ ui.leg_line(leg, event.received_at) }}</h3>
-      <button class="small {{ 'primary' if leg.state == 'gave_up' }}" data-opens="again-{{ loop.index }}">Send again</button>
-    </div>
-    {% if leg.attempts %}
-    <ol class="attempts">
-      {% for a in leg.attempts %}
-      <li><details {{ "open" if loop.last and a.outcome != "accepted" }}>
-        <summary>{{ ui.when(a.at, true) }}<span>{{ {"accepted": "Accepted", "failed": "Failed", "refused": "Turned away"}[a.outcome] }}, answered <strong>{{ a.status }}</strong> in {{ a.ms }} ms</span></summary>
-        <pre tabindex="0">{{ a.reply }}</pre>
-      </details></li>
-      {% endfor %}
-    </ol>
-    {% else %}<p>Not tried yet. {{ leg.app }} was already down when this arrived.</p>{% endif %}
-    {% if leg.state == "held" %}<p class="holding">Goes out by itself when {{ leg.app }} is back.</p>{% endif %}
-  </section>
-  {% call ui.confirm("again-" ~ loop.index, "Send this event to " ~ leg.app ~ " again?", base ~ "/recover", "Send again") %}
-  <p>{% if leg.state == "delivered" %}{{ leg.app }} already accepted it and will get it a second time, with the same <code>Holdover-Event-Id</code>.{% elif leg.state == "held" %}{{ leg.app }} is down, so it will wait here until a check gets through.{% else %}If {{ leg.app }} turns it away again, it stays safe here.{% endif %}</p>
-  {% endcall %}
-  {% endfor %}
-</div>
+{% include "pages/_journeys.html" %}
+{% for leg in event.legs if not leg.removed_at %}
+{% call ui.confirm("again-" ~ leg.id, "Send this event to " ~ leg.app ~ "?", "/recover", "Send", once) %}
+<input type="hidden" name="event" value="{{ event.id }}"><input type="hidden" name="app" value="{{ leg.app_id }}"><input type="hidden" name="from_event" value="true"><input type="hidden" name="to" value="every">
+<p>{% if leg.arrived_at %}{{ leg.app }} has already accepted it and will get it a second time, with the same <code>Holdover-Event-Id</code>.{% else %}If {{ leg.app }} turns it away again, it stays safe here.{% endif %}</p>
+{% endcall %}
+{% else %}
+<div class="buttons"><button data-opens="send-first">Send to connected apps</button></div>
+{% call ui.confirm("send-first", "Send this event to the apps connected now?", "/recover", "Send", once) %}
+<input type="hidden" name="event" value="{{ event.id }}"><input type="hidden" name="from_event" value="true">
+<p>It goes to every app that gets events from {{ event.source }}.</p>
+{% endcall %}
+{% endfor %}
 
-<div class="heading"><h2 id="body-title">What arrived</h2><button class="small" data-copies-from="payload">Copy</button></div>
-<div class="payload"><pre id="payload" tabindex="0" aria-labelledby="body-title">{{ event.body }}</pre></div>
-<details class="explain"><summary>{{ event.headers | length }} headers</summary>
+<div class="heading"><h2 id="body-title">What arrived</h2><span class="actions">{% if event.body %}<button class="small" data-copies-from="payload">Copy</button>{% endif %}<a class="button small" href="/events/{{ event.id }}/body">Download</a></span></div>
+{% if event.body %}<pre id="payload" tabindex="0" aria-labelledby="body-title">{{ event.body }}</pre>{% else %}<p>The body was empty.</p>{% endif %}
+{% if event.body_note %}<p class="quiet">{{ event.body_note }} {{ "{:,}".format(event.size) }} bytes.</p>{% endif %}
+<details class="explain"><summary>{{ ui.plural(event.headers | length, "header", "headers") }}</summary>
   <dl class="headers">{% for name, value in event.headers %}<div><dt>{{ name }}</dt><dd>{{ value }}</dd></div>{% endfor %}</dl>
 </details>
 {% endblock %}

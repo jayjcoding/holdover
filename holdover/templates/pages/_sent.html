@@ -1,0 +1,1 @@
+{% if accepted == sent %}{{ sent }} sent, {{ accepted }} stored. <a href="/events">See {{ "it" if sent == 1 else "them" }}</a>{% else %}{{ sent }} sent, only {{ accepted }} stored. The other {{ sent - accepted }} were not accepted, so a real sender would send them again.{% endif %}

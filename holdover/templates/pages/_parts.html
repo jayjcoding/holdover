@@ -16,22 +16,28 @@
 {%- endmacro %}
 
 {% macro leg_line(leg, received_at) %}
-<span class="leg {{ {'delivered': '', 'held': 'holding', 'gave_up': 'needs-you'}[leg.state] }}">
-  <i class="mark {{ {'delivered': 'arrived', 'held': 'open', 'gave_up': 'stopped'}[leg.state] }}" aria-hidden="true"></i>
+{% set look = {"delivered": ("", "arrived"), "held": ("holding", "open"), "waiting": ("holding" if leg.attempts_made else "", "open"), "sending": ("", "open"), "gave_up": ("needs-you", "stopped"), "cancelled": ("quiet", "open")}[leg.state] %}
+<span class="leg {{ look[0] }}">
+  <i class="mark {{ look[1] }}" aria-hidden="true"></i>
   {{ leg.app }}
-  {% if leg.state == "delivered" %}{% set late = (leg.arrived_at - received_at).total_seconds() > 60 %}<span class="quiet">{{ "arrived" }}{% if late %} {{ lasted(received_at, leg.arrived_at) }} late{% endif %}</span>
+  {% if leg.state == "delivered" %}{% set late = (leg.arrived_at - received_at).total_seconds() > 60 %}<span class="quiet">arrived{% if late %} {{ lasted(received_at, leg.arrived_at) }} late{% endif %}</span>
   {% elif leg.state == "held" %}<span>held</span>
-  {% else %}<span>turned it away</span>{% endif %}
+  {% elif leg.state == "waiting" %}<span>{{ "not yet, we will try again" if leg.attempts_made else "next in line" }}</span>
+  {% elif leg.state == "sending" %}<span>sending now</span>
+  {% elif leg.state == "gave_up" %}<span>{{ "turned it away" if leg.refused is not defined or leg.refused else "could not be reached" }}</span>
+  {% else %}<span>not sent</span>{% endif %}
 </span>
 {% endmacro %}
 
 {# What is stuck, how much money, which app, how late. Written from the worst event. #}
 {% macro damage(rating, event, now, bare=false) %}
 {% set leg = rating.leg %}
-{%- if event.type in ("payment_intent.succeeded", "orders/paid") %}Paid {% if event.amount %}{{ event.amount }} {% endif %}for order #{{ event.order }}
-{%- elif event.type == "orders/cancelled" %}Cancelled order #{{ event.order }}
-{%- elif event.type == "charge.refunded" %}Refunded {{ event.amount }} for order #{{ event.order }}
-{%- else %}Changed order #{{ event.order }}{% endif %} at {{ when(event.received_at, bare=bare) }}.
+{% set order = " for order #" ~ event.order if event.order else "" %}
+{%- if event.type in ("payment_intent.succeeded", "charge.succeeded", "checkout.session.completed", "orders/paid") %}Paid{{ " " ~ event.amount if event.amount }}{{ order }}
+{%- elif event.type == "charge.refunded" %}Refunded{{ " " ~ event.amount if event.amount }}{{ order }}
+{%- elif event.type == "orders/cancelled" and event.order %}Cancelled order #{{ event.order }}
+{%- elif event.type == "orders/updated" and event.order %}Changed order #{{ event.order }}
+{%- else %}{{ event.type or "An event" }}{{ order }}{% endif %} at {{ when(event.received_at, bare=bare) }}.
 {% if leg.gave_up %}{{ leg.app }} turned it away.
 {%- elif not leg.arrived_at %}{{ leg.app }} still does not know, {{ lasted(leg.received_at, now) }} later.
 {%- else %}Reached {{ leg.app }} {{ lasted(leg.received_at, leg.arrived_at) }} late.{% endif %}
@@ -64,10 +70,11 @@
 {% endmacro %}
 
 {# A question before anything that sends. Opened by any button with data-opens. #}
-{% macro confirm(id, title, action, button) %}
+{% macro confirm(id, title, action, button, once=none) %}
 <dialog id="{{ id }}" aria-labelledby="{{ id }}-title">
   <form method="post" action="{{ action }}">
     <h2 id="{{ id }}-title">{{ title }}</h2>
+    {% if once %}<input type="hidden" name="once" value="{{ once }}">{% endif %}
     {{ caller() }}
     <div class="buttons">
       <button class="primary">{{ button }}</button>
@@ -100,10 +107,10 @@
 {% macro event_row(event, base, pick=false) %}
 <li class="event">
   {% if pick %}<label class="pick"><input type="checkbox" name="event" value="{{ event.id }}"><span class="unseen">Select event {{ event.id }}</span></label>{% endif %}
-  <a href="{{ base }}/events/{{ event.id }}">
-    <span class="event-what"><strong>{{ event.source }}</strong> <code>{{ event.type | e | replace(".", ".<wbr>" | safe) | replace("/", "/<wbr>" | safe) }}</code></span>
+  <a href="{{ base }}/events/{{ event.id }}" id="event-{{ event.id }}">
+    <span class="event-what"><strong>{{ event.source }}</strong> <code>{{ (event.type or "no type given") | e | replace(".", ".<wbr>" | safe) | replace("/", "/<wbr>" | safe) }}</code></span>
     <span class="event-who">{% if event.customer %}{{ event.customer.name }}{% if event.order %} <span class="quiet">#{{ event.order }}</span>{% endif %}{% else %}<span class="quiet">No customer</span>{% endif %}</span>
-    <span class="event-legs">{% for leg in event.legs %}{{ leg_line(leg, event.received_at) }}{% endfor %}</span>
+    <span class="event-legs">{% for leg in event.legs %}{{ leg_line(leg, event.received_at) }}{% else %}<span class="quiet">Not sent anywhere</span>{% endfor %}</span>
     {{ when(event.received_at) }}
   </a>
 </li>

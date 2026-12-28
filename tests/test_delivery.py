@@ -16,9 +16,11 @@ async def add_events(space, count, kind="generic"):
         if kind == "generic":
             await space.client.post(space.address(kind), content=b'{"type":"test"}')
         else:
-            headers, content = samples.build(kind)
-            headers |= senders.sign(kind, space.secret(kind), content)
-            await space.client.post(space.address(kind), content=content, headers=headers)
+            sample = samples.build(kind)[0]
+            signature = senders.sign(kind, space.secret(kind), sample.body)
+            await space.client.post(
+                space.address(kind), content=sample.body, headers=sample.headers | signature
+            )
 
 
 async def claim(space, limit=100):

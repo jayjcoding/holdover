@@ -1,49 +1,61 @@
 {% extends "pages/_layout.html" %}
 {% block title %}Events · Holdover{% endblock %}
-{% macro link(status) %}{{ base }}/events?{{ {"q": filters.q, "app": filters.app, "source": filters.source, "status": status} | urlencode }}{% endmacro %}
+{% macro scope() %}
+<input type="hidden" name="q" value="{{ filters.q }}"><input type="hidden" name="status" value="{{ filters.status }}">
+<input type="hidden" name="app" value="{{ filters.app or '' }}"><input type="hidden" name="source" value="{{ filters.source or '' }}">
+{% endmacro %}
 {% block main %}
 <h1 class="page">Events</h1>
+{% if recovery %}{% include "pages/_recovery.html" %}{% endif %}
 <div class="narrow">
   <nav class="chips" aria-label="Show events by state">
-    {% for status, words, number in [("", "All", total), ("gave_up", "Need you", counts.gave_up), ("held", "Held", counts.held), ("delivered", "Arrived", counts.delivered)] %}
-    <a class="chip" href="{{ link(status) }}" {{ "aria-current=true" if filters.status == status }}>{{ words }} {{ number }}</a>
+    {% for status, words, number in [("", "All", counts.total), ("gave_up", "Need you", counts.gave_up), ("waiting", "Waiting", counts.waiting), ("delivered", "Arrived", counts.delivered), ("not_sent", "Not sent", counts.not_sent)] if number or status != "not_sent" or filters.status == status %}
+    <a class="chip" href="{{ link(status=status) }}" {{ "aria-current=true" if filters.status == status }}>{{ words }} {{ "{:,}".format(number) }}</a>
     {% endfor %}
   </nav>
-  <form class="filters" action="{{ base }}/events" data-submits-itself>
+  <form class="filters" action="/events" data-submits-itself>
     <input type="hidden" name="status" value="{{ filters.status }}"><input type="hidden" name="q" value="{{ filters.q }}">
-    <select name="app" aria-label="App"><option value="">Any app</option>{% for app in apps %}<option {{ "selected" if filters.app == app.name }}>{{ app.name }}</option>{% endfor %}</select>
-    <select name="source" aria-label="Sender"><option value="">Any sender</option>{% for s in ("Stripe", "Shopify", "GitHub") %}<option {{ "selected" if filters.source == s }}>{{ s }}</option>{% endfor %}</select>
+    <select name="app" aria-label="App"><option value="">Any app</option>{% for app in apps %}<option value="{{ app.id }}" {{ "selected" if filters.app == app.id }}>{{ app.name }}</option>{% endfor %}</select>
+    <select name="source" aria-label="Sender"><option value="">Any sender</option>{% for source in sources %}<option value="{{ source.id }}" {{ "selected" if filters.source == source.id }}>{{ source.name }}</option>{% endfor %}</select>
     <noscript><button>Filter</button></noscript>
   </form>
 </div>
-{% if filters.q %}<p>Containing “{{ filters.q }}”. <a href="{{ base }}/events?{{ {"app": filters.app, "source": filters.source, "status": filters.status} | urlencode }}">Show everything</a></p>{% endif %}
+{% if filters.q %}<p>Containing “{{ filters.q }}”. <a href="{{ link(q='') }}">Show everything</a></p>{% endif %}
 
 {% if found %}
-<form method="post" action="{{ base }}/recover" class="picking">
+{% if first_page %}<p class="newer" role="status" hx-get="/events/newer?{{ link().partition('?')[2] }}&amp;after={{ found[0].id }}" hx-trigger="every 5s [document.visibilityState === 'visible']"></p>{% endif %}
+<div class="picking">
   <div class="pick-bar">
     <label><input type="checkbox" data-picks-all aria-label="Select all on this page"> <span data-picked-count role="status">Select all</span></label>
     <span class="pick-actions">
       <button type="button" data-opens="send-picked" disabled>Send selected again</button>
-      {% if filters.status in ("gave_up", "held") %}<button type="button" class="primary" data-opens="send-matching">Send all {{ matching }} again</button>{% endif %}
+      {% if filters.status in ("gave_up", "not_sent") %}<button type="button" class="primary" data-opens="send-matching">Send all {{ "{:,}".format(matching) }} again</button>{% endif %}
     </span>
   </div>
   <ol class="rows">{% for event in found %}{{ ui.event_row(event, base, pick=true) }}{% endfor %}</ol>
-</form>
+</div>
 <nav class="pages" aria-label="Pages">
-  <span class="quiet">{{ (page - 1) * 25 + 1 }} to {{ (page - 1) * 25 + found | length }} of {{ matching }}</span>
-  {% set q = {"q": filters.q, "app": filters.app, "source": filters.source, "status": filters.status} | urlencode %}
-  {% if page > 1 %}<a class="button" href="{{ base }}/events?{{ q }}&amp;page={{ page - 1 }}">Newer</a>{% endif %}
-  {% if page * 25 < matching %}<a class="button" href="{{ base }}/events?{{ q }}&amp;page={{ page + 1 }}">Older</a>{% endif %}
+  <span class="quiet">{% if older or not first_page %}{{ found | length }} of {{ "{:,}".format(matching) }}{% else %}That is all of them{% endif %}</span>
+  {% if not first_page %}<a class="button" href="{{ link() }}">Back to newest</a>{% endif %}
+  {% if older %}<a class="button" href="{{ link(before=older) }}">Older</a>{% endif %}
 </nav>
-{% for id, title in [("send-picked", "Send the selected events again?"), ("send-matching", "Send all " ~ matching ~ " events again?")] %}
-{% call ui.confirm(id, title, base ~ "/recover", "Send again") %}
+{% set where = app_name or "apps" %}
+{% for id, title in [("send-picked", "Send the selected events again?"), ("send-matching", "Send " ~ ui.plural(matching, "event", "events") ~ " again?")] %}
+{% call ui.confirm(id, title, "/recover", "Send again", once) %}
+{{ scope() }}
+{% if id == "send-matching" %}<input type="hidden" name="matching" value="true"><input type="hidden" name="up_to" value="{{ counts.newest }}">{% endif %}
+{% if app_name %}
+<label class="option"><input type="radio" name="to" value="missing" checked> <span>Only the ones {{ app_name }} does not have yet</span></label>
+<label class="option"><input type="radio" name="to" value="every"> <span>All of them. {{ app_name }} will get some a second time</span></label>
+{% else %}
 <label class="option"><input type="radio" name="to" value="missing" checked> <span>Only to apps that do not have them yet</span></label>
 <label class="option"><input type="radio" name="to" value="every"> <span>To every app. Apps that already have an event will get it a second time</span></label>
+{% endif %}
 {% endcall %}
 {% endfor %}
-{% elif total or filters.q or filters.app or filters.source %}
-<p class="lede">No events match. <a href="{{ base }}/events">Clear the filters</a></p>
+{% elif filters.q or filters.app or filters.source or counts.total %}
+<p class="lede">{{ "Nothing needs you here." if filters.status == "gave_up" and not filters.q else "Nothing is waiting." if filters.status == "waiting" and not filters.q else "No events match." }} <a href="/events">See all events</a></p>
 {% else %}
-<p class="lede">Nothing has arrived yet. <a href="{{ base }}/try">Send a made-up event</a> or <a href="{{ base }}/setup">connect a sender</a>.</p>
+<p class="lede">Nothing has arrived yet. <a href="/try">Send a made-up event</a> or <a href="/setup">connect a sender</a>.</p>
 {% endif %}
 {% endblock %}

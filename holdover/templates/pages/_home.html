@@ -1,0 +1,80 @@
+{% import "pages/_parts.html" as ui %}
+{% set paused = apps | selectattr("paused_at") | list %}
+{% set running = apps | rejectattr("paused_at") | list %}
+{% set lost = apps | sum(attribute="gave_up") %}
+{% set down = running | selectattr("down_since") | list %}
+{% set returning = running | rejectattr("down_since") | selectattr("slots_now") | selectattr("waiting") | list %}
+{% set retrying = running | sum(attribute="retrying") %}
+{% set waiting = running | sum(attribute="waiting") %}
+{% macro names(list) %}{{ list | map(attribute="name") | join(" and ") }} {{ "is" if list | length == 1 else "are" }}{% endmacro %}
+{% if worker_silent %}
+<h1 class="needs-you">Sending has stopped.</h1>
+<p class="lede">New events are still being stored. They will go out when sending restarts.</p>
+{% elif down %}
+{% set held = down[0].waiting if down | length == 1 else counts.waiting %}
+<h1 class="holding">{{ names(down) }} down.</h1>
+<p class="lede">{% if held %}{{ ui.plural(held, "event is", "events are") }} safe here and will go out by themselves when it is back.{% else %}Nothing is waiting. New events will be held until it is back.{% endif %}{% if lost %} <a id="see-stuck" href="/events?status=gave_up">{{ ui.plural(counts.gave_up, "event needs", "events need") }} you</a>.{% endif %}</p>
+<div class="buttons">
+  {% for app in down if app.waiting %}
+  <button class="{{ 'primary' if loop.first }}" id="check-{{ app.id }}" hx-post="/apps/{{ app.id }}/check" hx-target="#now">Check {{ app.name }} now</button>
+  <span class="quiet">{% if app.check_in_s %}Next check in {{ app.check_in_s }} s{% else %}Checking now{% endif %}</span>
+  {% endfor %}
+</div>
+{% elif lost %}
+<h1 class="needs-you">{{ ui.plural(counts.gave_up, "event needs", "events need") }} you.</h1>
+<p class="lede">We stopped trying because the app kept failing or turning them away. They are safe here. Open one to see what the app answered.</p>
+<div class="buttons"><a class="button primary" id="see-stuck" href="/events?status=gave_up">See what is stuck</a></div>
+{% elif returning %}
+<h1>{{ names(returning) }} back.</h1>
+<p class="lede">Sending what was missed, oldest first. {{ "{:,}".format(returning | sum(attribute="waiting")) }} to go.</p>
+{% elif retrying %}
+<h1 class="holding">{{ ui.plural(retrying, "event is", "events are") }} being tried again.</h1>
+<p class="lede">The first try did not get through. There is nothing to do yet.</p>
+{% elif not counts.total %}
+<h1>Nothing has arrived yet.</h1>
+<p class="lede">Send a made-up event to see how this works, or connect Stripe, Shopify or GitHub.</p>
+<div class="buttons"><a class="button primary" id="go-try" href="/try">Try it with made-up events</a><a class="button" id="go-setup" href="/setup">Connect a sender</a></div>
+{% elif not apps %}
+<h1 class="holding">Events have nowhere to go.</h1>
+<p class="lede">{{ ui.plural(counts.total, "event is", "events are") }} stored here, but no app is connected.</p>
+<div class="buttons"><a class="button primary" id="go-setup" href="/setup#your-apps">Add an app</a></div>
+{% elif waiting %}
+<h1>Passing on {{ ui.plural(counts.waiting, "event", "events") }}.</h1>
+<p class="lede">Nothing is stuck.</p>
+{% elif paused %}
+<h1>{{ names(paused) }} paused.</h1>
+<p class="lede">{% set held = paused | sum(attribute="waiting") %}{% if held %}{{ ui.plural(held, "event is", "events are") }} held until you resume.{% else %}Nothing is waiting for it.{% endif %}</p>
+<div class="buttons"><a class="button" id="go-setup" href="/setup#your-apps">Resume in Setup</a></div>
+{% elif counts.not_sent %}
+<h1>Nothing is waiting.</h1>
+<p class="lede">{{ ui.plural(counts.total, "event", "events") }} stored. <a id="see-unsent" href="/events?status=not_sent">{{ "{:,}".format(counts.not_sent) }} never went to an app.</a></p>
+{% else %}
+<h1>Everything got through.</h1>
+<p class="lede">{{ ui.plural(counts.total, "event", "events") }} received, all accepted by every app.</p>
+{% endif %}
+
+{% if apps %}
+<section aria-labelledby="apps-title">
+  <h2 id="apps-title">Your apps</h2>
+  <ul class="rows">
+    {% for app in apps %}
+    <li class="app-row">
+      <strong>{{ app.name }}</strong>
+      <span class="{{ 'holding' if app.down_since or app.paused_at }}">{% if app.paused_at %}Paused since {{ ui.when(app.paused_at) }}{% elif app.down_since %}Down since {{ ui.when(app.down_since) }}{% elif app.delivered %}Accepting events{% else %}Waiting for its first event{% endif %}</span>
+      <span class="tallies">
+        {% if app.gave_up %}<a class="needs-you" id="stuck-{{ app.id }}" href="/events?status=gave_up&amp;app={{ app.id }}">{{ "{:,}".format(app.gave_up) }} need you</a>{% endif %}
+        {% if app.waiting %}<a class="{{ 'holding' if app.down_since or app.paused_at or app.retrying }}" id="waiting-{{ app.id }}" href="/events?status=waiting&amp;app={{ app.id }}">{{ "{:,}".format(app.waiting) }} {{ "held" if app.down_since or app.paused_at else "waiting" }}</a>{% endif %}
+        <a id="arrived-{{ app.id }}" href="/events?status=delivered&amp;app={{ app.id }}">{{ "{:,}".format(app.delivered) }} arrived</a>
+      </span>
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+
+{% if events %}
+<section aria-labelledby="latest-title">
+  <div class="heading"><h2 id="latest-title">Latest events</h2><a id="all-events" href="/events">All events</a></div>
+  <ol class="rows">{% for event in events %}{{ ui.event_row(event, base) }}{% endfor %}</ol>
+</section>
+{% endif %}

@@ -1,4 +1,4 @@
-"""Every designed screen renders in every state of the made-up night, with working links."""
+"""The screens still in the design preview render in every state of the made-up night."""
 
 import re
 
@@ -8,8 +8,7 @@ from fastapi.testclient import TestClient
 from design import data
 from design.__main__ import app
 
-PAGES = ("", "/incidents", "/incidents/4", "/events", "/events?status=gave_up", "/events?q=nobody",
-         "/events?page=2", "/setup", "/try", "/find?q=li.wei@example.com")  # fmt: skip
+PAGES = ("", "/incidents", "/incidents/4", "/incidents/99")
 
 
 @pytest.mark.parametrize("state", data.STATES)
@@ -31,8 +30,3 @@ def test_the_numbers_on_the_night_agree_with_each_other(state):
     assert incident["held"] == incident["arrived"] + incident["open"]
     assert storefront["held"] + storefront["gave_up"] == incident["open"]
     assert sum(incident["counts"].values()) == len(incident["people"])
-
-
-def test_names_and_searches_are_escaped():
-    page = TestClient(app).get("/after/events", params={"q": "<script>alert(1)</script>"}).text
-    assert "<script>alert(1)" not in page

@@ -1,0 +1,7 @@
+{% extends "pages/_layout.html" %}
+{% block title %}Now · Holdover{% endblock %}
+{% block main %}
+<div id="now" hx-get="/now" hx-trigger="every 2s [document.visibilityState === 'visible']">
+  {% include "pages/_home.html" %}
+</div>
+{% endblock %}

@@ -1,0 +1,47 @@
+{% import "pages/_parts.html" as ui %}
+{% set moving = event.legs | selectattr("state", "in", ["held", "waiting", "sending"]) | list %}
+{% macro outcome(a) -%}
+{% if a.outcome is none %}Sending now
+{%- elif a.outcome == "accepted" %}Accepted, answered <strong>{{ a.status }}</strong>
+{%- elif a.outcome == "refused" %}Turned away, answered <strong>{{ a.status }}</strong>
+{%- elif a.outcome == "asked_to_wait" %}Asked us to wait, answered <strong>{{ a.status }}</strong>
+{%- elif a.outcome == "redirected" %}Pointed us to another address, answered <strong>{{ a.status }}</strong>
+{%- elif a.outcome == "failed" %}Failed, answered <strong>{{ a.status }}</strong>
+{%- elif a.outcome == "timed_out" %}No answer in time
+{%- elif a.outcome == "unreachable" %}Could not connect
+{%- elif a.outcome == "interrupted" %}We were cut off
+{%- else %}We could not send it{% endif %}
+{%- if a.ms is not none and a.outcome not in ("interrupted", "not_sent") %} {{ "in" if a.status else "after" }} {{ "{:,} ms".format(a.ms) if a.ms < 1000 else "{:.1f} s".format(a.ms / 1000) }}{% endif %}
+{%- endmacro %}
+<div class="journeys" id="journeys" {% if moving %}hx-get="/events/{{ event.id }}/journeys" hx-trigger="every 2s [document.visibilityState === 'visible' &amp;&amp; !document.querySelector('dialog[open]')]" hx-swap="outerHTML"{% endif %}>
+  {% for leg in event.legs %}
+  <section class="journey" aria-labelledby="leg-{{ leg.id }}">
+    <div class="heading">
+      <h3 id="leg-{{ leg.id }}">{{ ui.leg_line(leg, event.received_at) }}</h3>
+      {% if not leg.removed_at and leg.state not in ("sending", "held") %}<button class="small {{ 'primary' if leg.state == 'gave_up' }}" id="open-{{ leg.id }}" data-opens="again-{{ leg.id }}">{{ "Try now" if leg.state == "waiting" else "Send again" if leg.attempts_made else "Send" }}</button>{% endif %}
+    </div>
+    {% if leg.removed_at %}<p class="quiet">You removed this app {{ ui.when(leg.removed_at) }}.</p>{% endif %}
+    {% if leg.not_shown %}<p class="quiet">{{ ui.plural(leg.not_shown, "earlier request is", "earlier requests are") }} not shown.</p>{% endif %}
+    {% if leg.attempts %}
+    <ol class="attempts">
+      {% for a in leg.attempts %}
+      <li><details id="attempt-{{ a.at.timestamp() | string | replace('.', '-') }}-{{ leg.id }}" {{ "open" if loop.last and a.outcome not in ("accepted", none) }}>
+        <summary>{{ ui.when(a.at, true) }}<span>{{ outcome(a) }}{% if a.trigger == "check" %} <span class="tag">Checking if it was back</span>{% elif a.trigger == "manual" %} <span class="tag">You sent it</span>{% endif %}</span></summary>
+        {% if a.outcome == "timed_out" %}<p>{{ leg.app }} may still have processed this event.</p>
+        {% elif a.outcome == "interrupted" %}<p>We restarted before {{ leg.app }} answered, so it may have received this.</p>
+        {% elif a.outcome == "redirected" %}<p>We do not follow redirects. Put the final address in <a href="/setup#your-apps">Setup</a>.</p>
+        {% elif a.detail %}<p>{{ a.detail }}.</p>{% endif %}
+        {% if a.reply %}<pre tabindex="0" aria-label="What {{ leg.app }} answered">{{ a.reply }}</pre>{% elif a.status %}<p class="quiet">The answer had no text.</p>{% endif %}
+        <p class="quiet sent-to">Sent to <code>{{ a.url }}</code></p>
+      </details></li>
+      {% endfor %}
+    </ol>
+    {% elif leg.state == "held" %}<p>Not tried yet. {{ leg.app }} was already {{ "paused" if leg.paused_at else "down" }} when this arrived.</p>{% endif %}
+    {% if leg.state == "held" %}<p class="holding">Goes out by itself when {{ leg.app ~ " is resumed" if leg.paused_at else leg.app ~ " is back" }}.</p>
+    {% elif leg.state == "waiting" and leg.attempts_made %}<p class="holding">Next try at {{ ui.when(leg.next_attempt_at, true) }}.</p>
+    {% elif leg.state == "gave_up" %}<p class="needs-you">We stopped trying. It is safe here until you send it again.</p>{% endif %}
+  </section>
+  {% else %}
+  <p>It has not been sent anywhere, because no app was connected to this sender when it arrived.</p>
+  {% endfor %}
+</div>

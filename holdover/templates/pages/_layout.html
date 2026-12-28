@@ -1,6 +1,5 @@
 {% extends "base.html" %}
 {% import "pages/_parts.html" as ui %}
-{% set places = [("", "Now"), ("/incidents", "Incidents"), ("/events", "Events"), ("/setup", "Setup"), ("/try", "Try it")] %}
 {% block head %}<link rel="stylesheet" href="/static/pages.css">{% endblock %}
 {% block body %}
 <a class="skip" href="#main">Skip to content</a>
@@ -15,7 +14,7 @@
   <nav class="places" aria-label="Main">
     {% for href, words in places %}
     {% set here = path.startswith(href) if href else path in ("", "/") %}
-    <a href="{{ base }}{{ href or '/' }}" {{ 'aria-current=page' if here }}>{{ words }}{% if words == "Events" and apps | sum(attribute="gave_up") %}<b class="count">{{ apps | sum(attribute="gave_up") }}<span class="unseen"> need you</span></b>{% endif %}</a>
+    <a href="{{ base }}{{ href or '/' }}" {{ 'aria-current=page' if here }}>{{ words }}{% if words == "Events" and needs_you %}<b class="count">{{ "{:,}".format(needs_you) }}<span class="unseen"> need you</span></b>{% endif %}</a>
     {% endfor %}
   </nav>
   <form class="find" action="{{ base }}/find" role="search">
@@ -23,7 +22,7 @@
   </form>
 </header>
 <main id="main" tabindex="-1">
-  {% if done %}<p class="notice" role="status">This is only a preview, so nothing was sent or saved. The finished product will say what it did here.</p>{% endif %}
+  {% if notice %}<p class="notice" role="status">{{ notice }}</p>{% endif %}
   {% block main %}{% endblock %}
 </main>
 {% endblock %}

@@ -2,31 +2,37 @@
 {% block title %}Try it · Holdover{% endblock %}
 {% block main %}
 <h1 class="page">Try it</h1>
+{% if samples %}
 <p class="lede">Break a sample app, send it some events, then fix it and watch them arrive.</p>
 <ol class="steps">
   <li>
     <h2>Choose how each app answers</h2>
-    {% for app in apps %}
-    <form method="post" action="{{ base }}/try/apps/{{ app.id }}" class="mode">
+    {% for app in samples %}
+    <form hx-post="/try/apps/{{ app.id }}" hx-trigger="change" hx-target="#received" class="mode">
       <fieldset><legend>{{ app.name }}</legend>
-        <div class="choices">{% for mode, words in [("works", "Works"), ("fails", "Fails"), ("slow", "Too slow"), ("refuses", "Turns events away"), ("nap", "Down for 2 minutes")] %}<label><input type="radio" name="mode" value="{{ mode }}" {{ "checked" if mode == app.mode }}><span>{{ words }}</span></label>{% endfor %}</div>
+        <div class="choices">{% for mode, words in modes.items() %}<label><input type="radio" name="mode" value="{{ mode }}" {{ "checked" if mode == app.mode }}><span>{{ words }}</span></label>{% endfor %}</div>
       </fieldset>
     </form>
     {% endfor %}
   </li>
   <li>
     <h2>Send made-up events</h2>
-    <form method="post" action="{{ base }}/try/send">
-      <div class="choices">{% for kind, words in [("mixed", "A mix"), ("stripe", "Stripe payments"), ("shopify", "Shopify orders"), ("github", "GitHub pushes")] %}<label><input type="radio" name="kind" value="{{ kind }}" {{ "checked" if loop.first }}><span>{{ words }}</span></label>{% endfor %}</div>
+    {% if others %}<p class="intro">These also go to {{ others | join(" and ") }}. Pause {{ "it" if others | length == 1 else "them" }} in <a href="/setup#your-apps">Setup</a> if you do not want that.</p>{% endif %}
+    <form hx-post="/try/send" hx-target="#sent" hx-disabled-elt="find button">
+      <div class="choices">{% for kind, words in kinds.items() %}<label><input type="radio" name="kind" value="{{ kind }}" {{ "checked" if loop.first }}><span>{{ words }}</span></label>{% endfor %}</div>
       <div class="buttons"><button class="primary" name="count" value="1">Send 1</button><button name="count" value="10">Send 10</button><button name="count" value="100">Send 100</button></div>
+      <p id="sent" role="status"></p>
     </form>
   </li>
   <li>
     <h2>See what each app received</h2>
-    <p class="intro">Counted by the apps themselves, so you can check our numbers against theirs.</p>
-    <table><thead><tr><th>App</th><th>Requests</th><th>Different events</th><th>Received twice</th></tr></thead>
-      <tbody>{% for app in apps %}<tr><th scope="row">{{ app.name }}</th><td>{{ app.delivered + app.gave_up * 3 }}</td><td>{{ app.delivered + app.gave_up }}</td><td>0</td></tr>{% endfor %}</tbody></table>
-    <p><a href="{{ base }}/">See it from Holdover’s side</a></p>
+    <p class="intro">Counted by the apps themselves, so you can check our numbers against theirs. An app that answers too slowly can accept the same event twice.</p>
+    <div id="received" hx-get="/try/received" hx-trigger="every 2s [document.visibilityState === 'visible']">{% include "pages/_received.html" %}</div>
+    <p><a href="/">See it from Holdover’s side</a></p>
   </li>
 </ol>
+{% else %}
+<p class="lede">The sample apps have been removed from this workspace. You can open a new one to try things out. Save the private link to this one from <a href="/setup#access">Setup</a> first.</p>
+<form method="post" action="/start" class="buttons"><button>Open a new workspace</button></form>
+{% endif %}
 {% endblock %}
