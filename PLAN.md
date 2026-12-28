@@ -394,7 +394,7 @@ Each step ends in something that works, and in real commits.
 1. **Walking skeleton, deployed.** Receive → store → deliver to a sample app, live on Render with the pinger running. Hosting surprises surface first.
 2. **Engine.** Retries, leases, reaper, lanes, down detection, drain. Tests from Section 9 alongside.
 3. **Design pass.** Static Now and Incident screens. **Stop for your review.**
-4. **Screens on real data.** Events, event detail, recovery, apps and sources, sandbox.
+4. **Screens on real data.** Events, event detail, recovery, apps and sources, sandbox. *Done. Address blocking (E36) was moved here from step 6, because this is the step that lets strangers type in addresses. A count of refused requests per source covers the "notice it" half of E9; quarantine is still to come.*
 5. **Incidents, customer impact with ratings, push and webhook alerts.**
 6. **Hardening.** Load test, crash test, phone, keyboard, empty and error states, address blocking.
 7. **Submission.** README, demo video, sessions, Paxel.

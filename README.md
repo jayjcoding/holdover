@@ -4,10 +4,11 @@ Holdover sits between the services that send you events (Stripe, Shopify, GitHub
 It stores each event before answering, passes it on to every app that needs it, and holds events
 for an app that is down until it is back.
 
-**Status:** step 3 of 7. Events are received, checked, stored, passed on and retried. When an app
-goes down its events are held, and released gradually once it is back. There are sample apps to try
-this on. The full set of screens is designed
-and can be looked at with made-up data. Connecting them to real events comes next. See [PLAN.md](PLAN.md).
+**Status:** step 4 of 7. Events are received, checked, stored, passed on and retried. When an app
+goes down its events are held, and released gradually once it is back. You can find any event, see
+every request made for it and what came back, send one or hundreds again, connect your own senders
+and apps, and break the sample apps on purpose. Incidents, customer impact and alerts come next.
+See [PLAN.md](PLAN.md).
 
 ## Run it
 
@@ -19,7 +20,7 @@ export DATABASE_URL=postgresql://postgres:holdover@127.0.0.1:55432/holdover
 export APP_SECRET=anything-for-local-use
 uv run python -m holdover     # http://127.0.0.1:8000
 uv run pytest
-uv run python -m design       # every screen with made-up data: http://127.0.0.1:8200
+uv run python -m design       # screens still being designed: http://127.0.0.1:8200
 ```
 
 | Variable | What it is |
@@ -34,6 +35,16 @@ uv run python -m design       # every screen with made-up data: http://127.0.0.1
 1. Create a free Supabase project and copy its session pooler address.
 2. In Render, choose **New > Blueprint**, pick this repo, and paste the address as `DATABASE_URL`.
 3. Point an outside uptime checker at `/healthz` every 5 minutes, so the free service stays awake.
+
+## Connecting your own app
+
+- Add it in **Setup**, and paste the addresses shown there into Stripe, Shopify and GitHub. Save each
+  sender's signing secret, or its events are refused. Setup shows how many were.
+- Your app gets the sender's own body and headers, so its signature checks keep working. Stripe
+  signatures are made afresh with the same secret, because Stripe's libraries reject old ones.
+- **The same event can arrive twice**, for example if your app answers too late. Every request has a
+  `Holdover-Event-Id` header that stays the same, so your app can skip ones it has seen.
+- Private and internal addresses are refused.
 
 ## Known problems
 
