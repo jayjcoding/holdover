@@ -7,7 +7,7 @@ import signal
 import httpx
 from psycopg_pool import AsyncConnectionPool
 
-from . import config, db, delivery
+from . import config, db, delivery, outbound
 from .vault import Vault
 
 log = logging.getLogger("holdover.worker")
@@ -99,8 +99,7 @@ async def main() -> None:
     logging.getLogger("httpx").setLevel(logging.WARNING)  # it logs full URLs
     pool = db.make_pool(settings.database_url, max_size=5)
     await pool.open()
-    limits = httpx.Limits(max_connections=MAX_IN_FLIGHT, max_keepalive_connections=20)
-    async with httpx.AsyncClient(timeout=None, limits=limits, trust_env=False) as client:
+    async with outbound.client(settings.base_url, MAX_IN_FLIGHT) as client:
         worker = Worker(pool, Vault(settings.app_secret), client)
         loop = asyncio.get_running_loop()
         for received in (signal.SIGTERM, signal.SIGINT):
