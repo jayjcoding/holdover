@@ -7,7 +7,7 @@ import signal
 import httpx
 from psycopg_pool import AsyncConnectionPool
 
-from . import config, db, delivery, outbound
+from . import alerts, config, db, delivery, outbound, push
 from .vault import Vault
 
 log = logging.getLogger("holdover.worker")
@@ -16,12 +16,14 @@ MAX_IN_FLIGHT = 40  # across all apps; each app also has its own, lower limit
 IDLE_WAIT_S = 0.5
 RELEASE_EVERY_S = 5
 HEARTBEAT_EVERY_S = 5
+TELL_EVERY_S = 5
 SHUTDOWN_GRACE_S = 20  # Render allows 30 seconds between "stop" and "killed"
 
 
 class Worker:
-    def __init__(self, pool: AsyncConnectionPool, vault: Vault, client: httpx.AsyncClient):
-        self.pool, self.vault, self.client = pool, vault, client
+    def __init__(self, pool: AsyncConnectionPool, vault: Vault, client: httpx.AsyncClient,
+                 teller: alerts.Teller):  # fmt: skip
+        self.pool, self.vault, self.client, self.teller = pool, vault, client, teller
         self.stopping = asyncio.Event()
         self.in_flight: set[asyncio.Task] = set()
 
@@ -30,6 +32,7 @@ class Worker:
             asyncio.create_task(self._repeat(self._dispatch, 0)),
             asyncio.create_task(self._repeat(self._release, RELEASE_EVERY_S)),
             asyncio.create_task(self._repeat(self._beat, HEARTBEAT_EVERY_S)),
+            asyncio.create_task(self._repeat(self.teller.run_once, TELL_EVERY_S)),
         ]
         await self.stopping.wait()
         await asyncio.gather(*loops)
@@ -100,7 +103,9 @@ async def main() -> None:
     pool = db.make_pool(settings.database_url, max_size=5)
     await pool.open()
     async with outbound.client(settings.base_url, MAX_IN_FLIGHT) as client:
-        worker = Worker(pool, Vault(settings.app_secret), client)
+        vault, signer = Vault(settings.app_secret), push.Signer(settings.app_secret)
+        teller = alerts.Teller(pool, vault, client, signer, settings.base_url)
+        worker = Worker(pool, vault, client, teller)
         loop = asyncio.get_running_loop()
         for received in (signal.SIGTERM, signal.SIGINT):
             loop.add_signal_handler(received, worker.stopping.set)
