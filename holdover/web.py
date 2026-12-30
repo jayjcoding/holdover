@@ -1,7 +1,9 @@
 """The web process: receives events and serves the pages."""
 
+import asyncio
 import logging
 from contextlib import asynccontextmanager
+from functools import partial
 from pathlib import Path
 
 import httpx
@@ -15,12 +17,13 @@ from fastapi.responses import (
     RedirectResponse,
 )
 from fastapi.staticfiles import StaticFiles
-from psycopg_pool import PoolTimeout
+from psycopg_pool import AsyncConnectionPool, PoolTimeout
 from starlette.exceptions import HTTPException
 
 from . import (
     config,
     db,
+    gaps,
     incident_pages,
     push,
     receiving,
@@ -29,7 +32,8 @@ from . import (
     setup,
     workspaces,
 )
-from .access import COOKIE, COOKIE_AGE_S, same_site, templates
+from .access import COOKIE, SafeHeaders, let_in, same_site, templates, visitor
+from .limits import MOST_BODY_BYTES, MOST_BYTES_IN_HAND, Limits, Tally
 from .screens import WORKER_SILENT_AFTER_S, worker_silent_for
 from .vault import Vault
 
@@ -46,12 +50,33 @@ async def lifespan(app: FastAPI):
     app.state.pool = db.make_pool(settings.database_url, max_size=10)
     await app.state.pool.open()
     app.state.client = httpx.AsyncClient(timeout=30, trust_env=False)
+    app.state.limits = Limits()
+    app.state.tally = Tally(partial(receiving.turned_back, app.state.pool))
+    beating = asyncio.create_task(_beat(app.state.pool))
     yield
+    beating.cancel()
+    await app.state.tally.finish()
     await app.state.client.aclose()
     await app.state.pool.close()
 
 
+async def _beat(pool: AsyncConnectionPool) -> None:
+    """Leaves a mark while we can store events, so that a gap can be admitted to afterwards."""
+    while True:
+        try:
+            await gaps.beat(pool)
+        except Exception:
+            log.warning("No sign of life could be stored")  # the gap will show it
+        await asyncio.sleep(gaps.BEAT_EVERY_S)
+
+
+DEAD_LINK = (
+    "This private link does not open a workspace. Part of it may be missing, or it was replaced"
+    " with a new one in Setup. Workspaces that nobody has opened for 60 days are deleted."
+)
+
 app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+app.add_middleware(SafeHeaders)
 app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
 for part in (screens, incident_pages, setup, sandbox):
     app.include_router(part.router)
@@ -73,27 +98,50 @@ async def explain(request: Request, error: HTTPException):
 
 @app.post("/in/{url_key}")
 async def receive_event(request: Request, url_key: str):
-    limit = request.app.state.settings.max_body_bytes
-    body = bytearray()
-    async for chunk in request.stream():
-        body += chunk
-        if len(body) > limit:
-            return JSONResponse({"error": f"Larger than {limit} bytes. Not stored."}, 413)
+    limits, tally = request.app.state.limits, request.app.state.tally
+    size = 0
+    chunks = []
+    try:
+        async for chunk in request.stream():
+            size += len(chunk)
+            limits.bytes_in_hand += len(chunk)
+            if size > MOST_BODY_BYTES:
+                tally.add(url_key, "too_big")
+                return _not_taken(f"Larger than {MOST_BODY_BYTES:,} bytes.", 413)
+            if limits.bytes_in_hand > MOST_BYTES_IN_HAND:
+                return _not_taken("Busy. Send it again.", 503, retry_after_s=30)
+            chunks.append(chunk)
+        if not (limits.events.allow(url_key) and limits.bytes.allow(url_key, size)):
+            tally.add(url_key, "too_fast")
+            return _not_taken("Too many at once. Send it again.", 429, retry_after_s=60)
+        return await _take(request, url_key, b"".join(chunks))
+    finally:
+        limits.bytes_in_hand -= size
+
+
+async def _take(request: Request, url_key: str, body: bytes):
+    pool = request.app.state.pool
     raw_headers = [(n.decode("latin-1"), v.decode("latin-1")) for n, v in request.headers.raw]
     try:
-        stored = await receiving.receive(
-            request.app.state.pool, request.app.state.vault, url_key, raw_headers, bytes(body)
-        )
+        stored = await receiving.receive(pool, request.app.state.vault, url_key, raw_headers, body)
     except receiving.UnknownSource:
-        return JSONResponse({"error": "No source has this address."}, 404)
+        return _not_taken("No source has this address.", 404)
     except receiving.BadSignature as refused:
-        await receiving.count_refusal(request.app.state.pool, refused.args[0])
-        return JSONResponse({"error": "The signature does not match. Not stored."}, 401)
-    except (psycopg.OperationalError, PoolTimeout):
+        await receiving.keep_aside(pool, refused.args[0], raw_headers, body)
+        return _not_taken("The signature does not match.", 401)
+    except receiving.Full:
+        request.app.state.tally.add(url_key, "full")
+        return _not_taken("This workspace is full. Send it again.", 429, retry_after_s=3600)
+    except (psycopg.Error, PoolTimeout):
         # Never 200 for something we did not keep. Most senders will try again.
         log.exception("Could not store an event")
-        return JSONResponse({"error": "Could not store this. Send it again."}, 503)
+        return _not_taken("Could not store this. Send it again.", 503, retry_after_s=30)
     return {"id": stored.event_id, "duplicate": stored.duplicate}
+
+
+def _not_taken(why: str, status: int, retry_after_s: int | None = None) -> JSONResponse:
+    headers = {"retry-after": str(retry_after_s)} if retry_after_s else None
+    return JSONResponse({"error": why, "stored": False}, status, headers)
 
 
 @app.get("/in/{url_key}")
@@ -138,6 +186,9 @@ async def home(request: Request):
 @app.post("/start", dependencies=[Depends(same_site)])
 async def start(request: Request):
     state = request.app.state
+    limits = state.limits
+    if not (limits.new_workspaces.allow(visitor(request)) and limits.all_new_workspaces.allow("")):
+        raise HTTPException(429, "Too many new workspaces at once. Try again in a few minutes.")
     token = await workspaces.create(state.pool, state.vault, state.settings.base_url)
     return RedirectResponse(f"/w/{token}", 303)
 
@@ -178,14 +229,7 @@ async def manifest(request: Request):
 async def open_workspace(request: Request, token: str):
     """Swap the secret link for a cookie, so the secret does not stay in the address bar."""
     if await workspaces.find(request.app.state.pool, token) is None:
-        return RedirectResponse("/", 303)
+        raise HTTPException(404, DEAD_LINK)
     response = RedirectResponse("/", 303, headers={"referrer-policy": "no-referrer"})
-    response.set_cookie(
-        COOKIE,
-        token,
-        max_age=COOKIE_AGE_S,
-        httponly=True,
-        samesite="lax",
-        secure=request.app.state.settings.base_url.startswith("https://"),
-    )
+    let_in(request, response, token)
     return response

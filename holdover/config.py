@@ -10,7 +10,6 @@ class Settings:
     app_secret: str
     base_url: str
     port: int
-    max_body_bytes: int = 25 * 1024 * 1024  # GitHub's own cap
 
 
 def load() -> Settings:

@@ -49,7 +49,24 @@ async def create(pool: AsyncConnectionPool, vault: Vault, base_url: str) -> str:
 async def find(pool: AsyncConnectionPool, token: str) -> int | None:
     async with pool.connection() as conn:
         found = await conn.execute(
-            "SELECT id FROM workspaces WHERE token_hash = %s", (hash_token(token),)
+            "SELECT id, last_seen_at < now() - interval '1 hour' AS been_a_while"
+            " FROM workspaces WHERE token_hash = %s",
+            (hash_token(token),),
         )
         row = await found.fetchone()
+        if row and row["been_a_while"]:
+            await conn.execute(
+                "UPDATE workspaces SET last_seen_at = now() WHERE id = %s", (row["id"],)
+            )
         return row["id"] if row else None
+
+
+async def replace_token(pool: AsyncConnectionPool, workspace_id: int) -> str:
+    """A new private link. The old one stops working everywhere, at once."""
+    token = new_token()
+    async with pool.connection() as conn:
+        await conn.execute(
+            "UPDATE workspaces SET token_hash = %s WHERE id = %s",
+            (hash_token(token), workspace_id),
+        )
+    return token
