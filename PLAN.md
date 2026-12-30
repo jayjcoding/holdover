@@ -65,8 +65,8 @@ Most comparison pages I found are written by Hookdeck or Svix about each other. 
 - A7. Delivery is **at least once**. Duplicates are possible and documented. Exactly-once over HTTP is not achievable without the receiver's help.
 - A8. **Order is not guaranteed.** Stripe does not guarantee it either, and strict order would let one bad event block all others.
 - A9. Body bytes are forwarded unchanged. No transformations.
-- A10. Events are kept 30 days. Undelivered events are never auto-deleted.
-- A11. Maximum body is 25 MB, matching GitHub's cap, subject to a memory test on the chosen machine. If it fails, we lower it and say so.
+- A10. *Changed in step 6.* Delivered events are kept 14 days and others 30. Keeping undelivered ones for ever would let one abandoned workspace fill a 500 MB database. They are never deleted early to make room: a full workspace refuses new events and says so.
+- A11. *Changed in step 6.* Maximum body is 5 MB, not GitHub's 25. Ten large requests at once would not fit in 512 MB of memory, and a few hundred would fill the database.
 
 **Assignment**
 - A12. All data is made up. Sample customers use `example.com` addresses.
@@ -396,7 +396,7 @@ Each step ends in something that works, and in real commits.
 3. **Design pass.** Static Now and Incident screens. **Stop for your review.**
 4. **Screens on real data.** Events, event detail, recovery, apps and sources, sandbox. *Done. Address blocking (E36) was moved here from step 6, because this is the step that lets strangers type in addresses. A count of refused requests per source covers the "notice it" half of E9; quarantine is still to come.*
 5. **Incidents, customer impact with ratings, push and webhook alerts.** *Done.*
-6. **Hardening.** Load test, crash test, phone, keyboard, empty and error states, address blocking.
+6. **Hardening.** Load test, crash test, phone, keyboard, empty and error states, address blocking. *Done, with limits, quarantine, clearing out old events, and replacing a private link added.*
 7. **Submission.** README, demo video, sessions, Paxel.
 
 **If time runs short, cut in this order:** P1 items, quarantine release (keep the alert), CSV copy, Discord. **Never cut:** High / Medium / Low, crash safety, isolation, attempt history, bulk recovery, the phone layout.
