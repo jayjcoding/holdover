@@ -4,10 +4,12 @@ Holdover sits between the services that send you events (Stripe, Shopify, GitHub
 It stores each event before answering, passes it on to every app that needs it, and holds events
 for an app that is down until it is back.
 
-**Status:** step 4 of 7. Events are received, checked, stored, passed on and retried. When an app
-goes down its events are held, and released gradually once it is back. You can find any event, see
-every request made for it and what came back, send one or hundreds again, connect your own senders
-and apps, and break the sample apps on purpose. Incidents, customer impact and alerts come next.
+**Status:** step 5 of 7. Events are received, checked, stored, passed on and retried. When an app
+goes down its events are held, and released gradually once it is back. Each outage is kept as an
+incident that shows which customers were affected and how badly (High, Medium or Low, with the
+reason). Alerts go to your browser, Slack, Discord or any webhook. Still to come: limits for a
+public demo, and clearing out old events.
+
 See [PLAN.md](PLAN.md).
 
 ## Run it
@@ -20,7 +22,6 @@ export DATABASE_URL=postgresql://postgres:holdover@127.0.0.1:55432/holdover
 export APP_SECRET=anything-for-local-use
 uv run python -m holdover     # http://127.0.0.1:8000
 uv run pytest
-uv run python -m design       # screens still being designed: http://127.0.0.1:8200
 ```
 
 | Variable | What it is |
@@ -47,6 +48,19 @@ uv run python -m design       # screens still being designed: http://127.0.0.1:8
 - **The same event can arrive twice**, for example if your app answers too late. Every request has a
   `Holdover-Event-Id` header that stays the same, so your app can skip ones it has seen.
 - Private and internal addresses are refused.
+
+## Alerts
+
+Turn them on in **Setup > Alerts**. You are told once per outage, and again when it is over:
+
+- an app has been down for 10 minutes, or 5 if a customer has paid and is waiting (1 for the sample
+  apps, so you can try it)
+- events need you, because an app did not accept them
+- a sender's signature stopped matching, so its events are being refused
+
+Outages that end sooner send nothing, but are kept under **Incidents**. Messages have counts and app
+names, never customers, because they show on locked screens. An iPhone needs Holdover added to its
+Home Screen first, and Setup shows how.
 
 ## Known problems
 

@@ -241,7 +241,7 @@ Stripe signs a timestamp, and its libraries reject anything older than 5 minutes
 
 ### 6.5 Telling Riya
 - One **incident** per app per outage, however many events it holds.
-- Alert when an app has been down 10 minutes, or 5 if any customer is at High (sandbox apps: 1 minute, stated on screen). Also when any event gives up, or when a source's signatures start failing.
+- Alert when an app has been down 10 minutes, or 5 if somebody has paid and is waiting (sandbox apps: 1 minute, stated on screen). *Changed while building: "5 if any customer is at High" could hardly ever happen, because a payment only becomes High after 15 minutes.* Also when any event gives up, or when a source's signatures start failing.
 - **Push notifications** reach her laptop or phone with the site closed. We ask only after she taps "Notify me". On iPhone she must first add the site to her Home Screen, so we show those steps there.
 - Lock-screen text has counts, never names: "Storefront is down. 3 customers at High. Events are safe."
 - Short outages that heal send no alert, but stay on the home page as a finished incident.
@@ -395,7 +395,7 @@ Each step ends in something that works, and in real commits.
 2. **Engine.** Retries, leases, reaper, lanes, down detection, drain. Tests from Section 9 alongside.
 3. **Design pass.** Static Now and Incident screens. **Stop for your review.**
 4. **Screens on real data.** Events, event detail, recovery, apps and sources, sandbox. *Done. Address blocking (E36) was moved here from step 6, because this is the step that lets strangers type in addresses. A count of refused requests per source covers the "notice it" half of E9; quarantine is still to come.*
-5. **Incidents, customer impact with ratings, push and webhook alerts.**
+5. **Incidents, customer impact with ratings, push and webhook alerts.** *Done.*
 6. **Hardening.** Load test, crash test, phone, keyboard, empty and error states, address blocking.
 7. **Submission.** README, demo video, sessions, Paxel.
 
