@@ -1,6 +1,6 @@
 # Plan: the missing events
 
-Status: draft 2, with your decisions from 27 December. No product code written yet.
+Status: written with Claude before any code. Later changes are marked *in italics*. What was really built is in [ARCHITECTURE.md](ARCHITECTURE.md).
 Working name: **Holdover** (events are held over until your app is back). Rename freely.
 
 How to review this: Section 2 records what is decided and what is still open. Assumptions are numbered `A1…`, edge cases `E1…`, so you can reply "A7 no, E12 cut".
@@ -435,8 +435,8 @@ Each step ends in something that works, and in real commits.
 
 ## 13. Still to verify
 
-- Supabase's connection options from Render
-- Render's full free-instance limits page, and whether 0.1 CPU survives 100 events in 10 s
+- Supabase's connection options from Render. *Done: the session pooler, in the same region as the app.*
+- Render's full free-instance limits page, and whether 0.1 CPU survives 100 events in 10 s. *Done: it does, on the live site.*
 - Whether push works end to end on a real iPhone
 - Whether Shopify's `Webhook-Id` really stays the same across automatic retries
 - Stripe's delivery timeout

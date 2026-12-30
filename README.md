@@ -1,16 +1,32 @@
 # Holdover
 
-Holdover sits between the services that send you events (Stripe, Shopify, GitHub) and your apps.
-It stores each event before answering, passes it on to every app that needs it, and holds events
-for an app that is down until it is back.
+When your server is down, the events sent to it can be lost. Holdover sits between the services that
+send you events (Stripe, Shopify, GitHub) and your apps. It stores each event before answering, passes
+it on to every app that needs it, and holds events for an app that is down until it is back.
 
-**Status:** step 6 of 7. Events are received, checked, stored, passed on and retried. When an app
-goes down its events are held, and released gradually once it is back. Each outage is kept as an
-incident that shows which customers were affected and how badly (High, Medium or Low, with the
-reason). Alerts go to your browser, Slack, Discord or any webhook. Old events are cleared out, and there are
-limits so that strangers can try it safely.
+**Live: https://holdover.onrender.com** · no sign-up, made-up data only
 
-See [PLAN.md](PLAN.md).
+![The first page during an outage: Storefront is down, 30 events are safe](docs/now.png)
+
+It also tells you who is affected, worst first:
+
+![An incident, with a rating and a reason for each customer](docs/incident.png)
+
+- [PRODUCT.md](PRODUCT.md): the problem, what I added, and what I left out
+- [ARCHITECTURE.md](ARCHITECTURE.md): how an event travels, and what happens when things break
+- [PLAN.md](PLAN.md): the plan from before the code, with later changes marked
+- [ai/PROMPTS.md](ai/PROMPTS.md): how I worked with AI
+
+## Try it in three minutes
+
+1. Open the site and choose **Open a workspace**. It comes with two sample apps, Storefront and Ledger.
+2. In **Try it**, set Storefront to **Fails** and send 100 events. Ledger gets all of them.
+3. Open **Now**. Storefront is marked down, and its events are held.
+4. Set Storefront to **Works**. Its events go out by themselves within about 30 seconds.
+5. Set it to **Turns events away** and send 10 more. After three tries, in about a minute, they need
+   you. Set it back to **Works**, then open **Events** and send them again.
+
+To come back later, or on your phone, save the private link from **Setup > Access**.
 
 ## Run it
 
@@ -30,6 +46,10 @@ uv run pytest
 | `APP_SECRET` | Encrypts signing secrets. If it changes, stored secrets can no longer be read |
 | `BASE_URL` | Public address. Render supplies it as `RENDER_EXTERNAL_URL` |
 | `PORT` | Defaults to 8000 |
+
+The tests need the database from `docker compose` and take about 20 seconds. They cover what would hurt
+most: losing an accepted event, a worker killed in mid-delivery, one app slowing down another, and
+sending twice.
 
 ## Deploy to Render
 
@@ -87,10 +107,37 @@ Access** if somebody else gets hold of it.
 
 - **While Holdover itself is down, it cannot store anything.** Stripe and Shopify send again later.
   GitHub does not, so those events need redelivering from GitHub's webhook page within 3 days.
-  Render can restart a free service at any time. Gaps longer than 90 seconds are shown on the
-  first page for a day.
+  Render can restart a free service at any time. Gaps longer than 90 seconds are shown on the first
+  page for a day.
+- **The free server sleeps after 15 minutes without visitors**, and takes about a minute to wake. An
+  outside checker keeps it awake. If that stops, so does delivery, until someone visits.
 - **An app can receive the same event twice**, for example if it times out after doing the work.
   `Holdover-Event-Id` stays the same on every try. Use it to ignore repeats.
-- Order is not guaranteed.
+- **Order is not guaranteed.** One bad event would otherwise hold up all the others.
+- **All workspaces share 40 delivery slots**, so several very slow apps can slow everyone for a while.
+- Browser notifications follow the standard and are tested against its published example, but have not
+  been confirmed on a real iPhone.
+
+## Assumptions
+
+- Riya can change the webhook address in each service, and has each signing secret.
+- Her apps can be reached over public HTTPS. An answer of 2xx means the app has the event. We cannot
+  know whether it then did the right thing with it, so we say "arrived" and never "fixed".
+- A small shop sends up to a few thousand events a day, in bursts.
+- One private link per workspace is enough for now, since the brief leaves out teams and roles.
+- Customers are matched by email address only, never by name.
+
+## Code map
+
+| | |
+|---|---|
+| `web.py`, `receiving.py`, `senders.py` | Take an event in, check it, store it |
+| `worker.py`, `delivery.py`, `health.py` | Pass it on, retry, notice when an app is down |
+| `incidents.py`, `impact.py`, `subject.py` | Outages, who was affected, how badly |
+| `recovery.py`, `alerts.py`, `push.py` | Send again, tell somebody |
+| `cleaning.py`, `limits.py`, `outbound.py` | Clear out old events, limits, no private addresses |
+| `screens.py`, `setup.py`, `sandbox.py`, `templates/` | The pages |
+
+Time spent: about 7 to 8 hours.
 
 Fonts: Schibsted Grotesk and JetBrains Mono, both under the SIL Open Font License.
