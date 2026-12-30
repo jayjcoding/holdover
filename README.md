@@ -69,6 +69,7 @@ sending twice.
 - **The same event can arrive twice**, for example if your app answers too late. Every request has a
   `Holdover-Event-Id` header that stays the same, so your app can skip ones it has seen.
 - Private and internal addresses are refused.
+- Made-up events from **Try it** go only to the sample apps, never to yours.
 
 ## Alerts
 
@@ -96,6 +97,7 @@ the top of `cleaning.py` and `limits.py`.
 | Each workspace | 20,000 events or 50 MB, then the oldest delivered go first |
 | One event | 5 MB. GitHub can send up to 25 MB, and those are refused |
 | Each sender address | 2,000 events at once, then 20 a second |
+| Requests to one app at once | 5, or up to 10 if you change it in Setup |
 | Requests to your own apps | 5,000 a day. The rest are held until the limit lifts |
 
 Whatever is turned away gets an error, so that the sender tries again, and Setup counts it.
@@ -114,7 +116,8 @@ Access** if somebody else gets hold of it.
 - **An app can receive the same event twice**, for example if it times out after doing the work.
   `Holdover-Event-Id` stays the same on every try. Use it to ignore repeats.
 - **Order is not guaranteed.** One bad event would otherwise hold up all the others.
-- **All workspaces share 40 delivery slots**, so several very slow apps can slow everyone for a while.
+- **All workspaces share 40 delivery slots.** Slow apps in one workspace cannot block its healthy ones,
+  but 16 or more across several workspaces could slow everyone for a few seconds.
 - Browser notifications follow the standard and are tested against its published example, but have not
   been confirmed on a real iPhone.
 

@@ -58,10 +58,13 @@ that is enough, as long as the weakness is written down. It is, in the README an
 - **PLAN.md** as shared memory. When a decision changed, the plan was changed in the same commit.
 - **`tools/clean_sessions.py`** removes private details from the session logs before they are published.
 
-## Mistakes the tests and checks caught
+## Mistakes that were caught
 
 - One sender with an unreadable secret stopped deliveries to every app. A load test showed it.
 - The plan treated every 4xx answer as "this event is bad" and gave up after 3 tries. A broken deploy
   answers 404 to everything, so that would have dropped a whole outage.
 - Old events were first cleared by the database's size on disk, which does not shrink after deleting. It
   would have stayed on the shortest limit for ever.
+- A later review found three faults the tests had missed: one app set to 50 requests at once could fill
+  all 40 slots, made-up events could reach a real app, and the first page said "accepted by every app"
+  when some events had not been sent. Each one now has a test that was first seen to fail.

@@ -58,13 +58,19 @@ two identical bodies can be two real events.
 
 ## Stopping one slow app from delaying the others
 
-- Each app has its own 5 slots. A slow app can fill only its own.
+- Each app has its own slots, 5 unless changed and 10 at most. A slow app can fill only its own.
+- The worker has 40 slots in all, and the last 16 are only for apps with nothing in the air. A workspace
+  can have 10 apps, so its slow ones can never use up the slot a healthy one needs.
 - A request is cut off after 10 seconds. An app that keeps timing out is marked down and then gets
   one request at a time.
 - An app that says no to one event (400, 409, 413, 415 or 422) is up. That event stops after 3 tries, and
   the rest carry on.
 
-The weak spot: all workspaces share 40 slots, so eight very slow apps could fill them for a while.
+The weak spot: workspaces share those slots, so 16 or more slow apps across several of them could still
+hold up everyone for a few seconds, until they are marked down.
+
+Made-up events from **Try it** have senders of their own, which feed only the sample apps. A real app
+can never get one, even if everything is sent again.
 
 ## What breaks first at 100 times the traffic
 
@@ -74,7 +80,7 @@ I assume a few thousand events a day now, so a few hundred thousand.
    last a day or so. Move bodies to object storage, and split `events` and `attempts` by day, so
    that old days can be dropped instead of deleted.
 2. **The one worker.** Claims already skip locked rows, so more workers can run side by side, but the
-   shared 40 slots must become a fair share for each workspace. Limits kept in the web process's memory
+   40 slots must become a fair share for each workspace. Limits kept in the web process's memory
    would move to a shared store.
 3. **The one web server.** Two or more that never sleep, behind a load balancer, with a standby
    database. This matters even without the traffic, because it closes the GitHub gap above.
