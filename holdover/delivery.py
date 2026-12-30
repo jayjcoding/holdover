@@ -135,7 +135,7 @@ async def claim(pool: AsyncConnectionPool, limit: int) -> list[Job]:
                           AND (app.hold_until IS NULL OR app.hold_until <= now())
                           AND state = 'pending' AND next_attempt_at <= now()
                         ORDER BY next_attempt_at, id
-                        LIMIT greatest(0, coalesce(app.slots_now, app.max_in_flight) - busy)
+                        LIMIT greatest(0, least(app.slots_now, app.max_in_flight) - busy)
                         FOR UPDATE SKIP LOCKED
                     ) due
                     UNION ALL

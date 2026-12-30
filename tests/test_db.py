@@ -1,5 +1,9 @@
+import shutil
+import uuid
+
 import psycopg
 import pytest
+from conftest import SERVER
 
 from holdover import db
 
@@ -31,3 +35,42 @@ def test_starting_gives_up_in_the_end(monkeypatch):
     monkeypatch.setattr(db.psycopg, "connect", never)
     with pytest.raises(psycopg.OperationalError):
         db.migrate("postgresql://nowhere")
+
+
+@pytest.fixture
+def old_database(tmp_path, monkeypatch):
+    """A database from before migration 006, and a way to bring it up to date."""
+    schema = f"test_{uuid.uuid4().hex[:12]}"
+    url = f"{SERVER}?options=-csearch_path%3D{schema}"
+    for path in db.MIGRATIONS.glob("*.sql"):
+        if path.name < "006":
+            shutil.copy(path, tmp_path)
+    with psycopg.connect(SERVER, autocommit=True) as conn:
+        conn.execute(f"CREATE SCHEMA {schema}")
+        with monkeypatch.context() as earlier:
+            earlier.setattr(db, "MIGRATIONS", tmp_path)
+            db.migrate(url)
+        yield url
+        conn.execute(f"DROP SCHEMA {schema} CASCADE")
+
+
+def test_upgrading_never_lets_an_app_get_more_than_its_limit(old_database):
+    # (limit, temporary limit while easing back in) before and after
+    cases = {
+        "normal": ((5, None), (5, None)),
+        "easing in": ((5, 3), (5, 3)),
+        "above the new limit": ((50, None), (10, None)),
+        "above it, easing in": ((50, 4), (10, 4)),
+        "easing in above it": ((50, 20), (10, None)),
+    }
+    with psycopg.connect(old_database, autocommit=True) as conn:
+        conn.execute("INSERT INTO workspaces (token_hash) VALUES ('x')")
+        for name, (before, _) in cases.items():
+            conn.execute(
+                "INSERT INTO destinations (workspace_id, name, url, max_in_flight, slots_now)"
+                " SELECT id, %s, 'https://shop.example.com', %s, %s FROM workspaces",
+                (name, *before),
+            )
+        db.migrate(old_database)
+        after = conn.execute("SELECT name, max_in_flight, slots_now FROM destinations").fetchall()
+    assert {name: tuple(slots) for name, *slots in after} == {n: c[1] for n, c in cases.items()}

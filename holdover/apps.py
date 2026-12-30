@@ -47,7 +47,7 @@ async def change(
         """
         UPDATE destinations d
         SET name = %(name)s, url = %(url)s, timeout_s = %(timeout)s, max_in_flight = %(slots)s,
-            slots_now = least(d.slots_now, %(slots)s),
+            slots_now = CASE WHEN d.slots_now < %(slots)s THEN d.slots_now END,
             -- A new address deserves an answer now, not at the next regular check.
             next_check_at = CASE WHEN d.url <> %(url)s AND d.down_since IS NOT NULL
                                  THEN now() ELSE d.next_check_at END
