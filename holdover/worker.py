@@ -7,7 +7,7 @@ import signal
 import httpx
 from psycopg_pool import AsyncConnectionPool
 
-from . import alerts, config, db, delivery, outbound, push
+from . import alerts, cleaning, config, db, delivery, outbound, push
 from .vault import Vault
 
 log = logging.getLogger("holdover.worker")
@@ -17,6 +17,7 @@ IDLE_WAIT_S = 0.5
 RELEASE_EVERY_S = 5
 HEARTBEAT_EVERY_S = 5
 TELL_EVERY_S = 5
+CLEAN_EVERY_S = 120
 SHUTDOWN_GRACE_S = 20  # Render allows 30 seconds between "stop" and "killed"
 
 
@@ -33,6 +34,7 @@ class Worker:
             asyncio.create_task(self._repeat(self._release, RELEASE_EVERY_S)),
             asyncio.create_task(self._repeat(self._beat, HEARTBEAT_EVERY_S)),
             asyncio.create_task(self._repeat(self.teller.run_once, TELL_EVERY_S)),
+            asyncio.create_task(self._repeat(self._clean, CLEAN_EVERY_S)),
         ]
         await self.stopping.wait()
         await asyncio.gather(*loops)
@@ -87,6 +89,9 @@ class Worker:
         released = await delivery.release_expired(self.pool)
         if released:
             log.warning("Put back %d interrupted deliveries", released)
+
+    async def _clean(self) -> None:
+        await cleaning.clean(self.pool)
 
     async def _beat(self) -> None:
         async with self.pool.connection() as conn:

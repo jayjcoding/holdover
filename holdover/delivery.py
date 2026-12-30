@@ -37,7 +37,7 @@ REFUSALS = {400, 409, 413, 415, 422}
 JITTER = 0.1
 
 LEASE_MARGIN_S = 15  # how long past its timeout a request may run before we presume it lost
-RESPONSE_LIMIT = 16 * 1024
+RESPONSE_LIMIT = 4 * 1024
 
 # Headers about one connection, or added by proxies on the way in. Not part of the event.
 NOT_FORWARDED = {
@@ -107,7 +107,8 @@ async def claim(pool: AsyncConnectionPool, limit: int) -> list[Job]:
             """
             WITH waiting AS MATERIALIZED (
                 SELECT * FROM destinations d
-                WHERE d.paused_at IS NULL AND d.removed_at IS NULL AND EXISTS (
+                WHERE d.paused_at IS NULL AND d.removed_at IS NULL
+                  AND (d.limited_until IS NULL OR d.limited_until <= now()) AND EXISTS (
                     SELECT FROM deliveries p WHERE p.destination_id = d.id AND p.state = 'pending'
                 )
             ),

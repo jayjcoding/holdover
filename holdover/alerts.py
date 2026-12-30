@@ -53,7 +53,7 @@ class Teller:
 
     async def run_once(self) -> None:
         async with self.pool.connection() as conn:
-            for look in (_apps_down, _apps_back, _events_stuck, _senders_refused):
+            for look in (_apps_down, _apps_back, _events_stuck, _senders_refused, _no_room):
                 async with conn.transaction():
                     await look(conn)
         await self.send_due()
@@ -289,11 +289,31 @@ async def _senders_refused(conn: AsyncConnection) -> None:
             Alert(
                 f"refused-{row['id']}",
                 f"{row['name']} events are being refused",
-                "The signing secret does not match, so they are not stored. Fix it in Setup.",
+                "The signing secret does not match. Save the right one in Setup to let them in.",
                 "/setup#senders",
             ),
         )
         await conn.execute("UPDATE sources SET told_refused_at = now() WHERE id = %s", (row["id"],))
+
+
+async def _no_room(conn: AsyncConnection) -> None:
+    found = await conn.execute(
+        """
+        SELECT w.id FROM workspaces w
+        WHERE w.full_since IS NOT NULL AND w.told_full_at IS NULL AND EXISTS (
+            SELECT FROM channels c WHERE c.workspace_id = w.id AND c.stopped_at IS NULL)
+        FOR UPDATE OF w SKIP LOCKED
+        """
+    )
+    for row in await found.fetchall():
+        alert = Alert(
+            "full",
+            "Holdover is full",
+            "New events are being refused. Send or clear the ones that are stuck to make room.",
+            "/events?status=gave_up",
+        )
+        await _say(conn, row["id"], alert)
+        await conn.execute("UPDATE workspaces SET told_full_at = now() WHERE id = %s", (row["id"],))
 
 
 def _about(incident: dict, what: str, words: list[str]) -> Alert:
