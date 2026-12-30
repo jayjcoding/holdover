@@ -1,5 +1,6 @@
-"""Private workspaces. Each starts with three senders and two sample apps, ready to try."""
+"""Private workspaces. Each starts with senders to connect, and sample ones ready to try."""
 
+from psycopg import AsyncConnection
 from psycopg_pool import AsyncConnectionPool
 
 from .vault import Vault, hash_token, new_token
@@ -43,7 +44,31 @@ async def create(pool: AsyncConnectionPool, vault: Vault, base_url: str) -> str:
             """,
             (workspace_id,),
         )
+        await add_sample_senders(conn, vault, workspace_id)
     return token
+
+
+async def add_sample_senders(conn: AsyncConnection, vault: Vault, workspace_id: int) -> None:
+    """The senders behind Try it, if they are not there yet. They have their own addresses and
+    secrets, and feed only the sample apps, so a made-up event can never reach a real one."""
+    for kind, name in SOURCES:
+        made = await conn.execute(
+            """
+            INSERT INTO sources (workspace_id, kind, name, url_key, secret, is_sample)
+            VALUES (%s, %s, %s, %s, %s, true)
+            ON CONFLICT (workspace_id, kind) WHERE is_sample DO NOTHING RETURNING id
+            """,
+            (workspace_id, kind, f"Sample {name}", new_token(), vault.lock(new_token())),
+        )
+        if source := await made.fetchone():
+            await conn.execute(
+                """
+                INSERT INTO routes (source_id, destination_id)
+                SELECT %s, d.id FROM destinations d JOIN sample_apps m ON m.destination_id = d.id
+                WHERE d.workspace_id = %s AND d.removed_at IS NULL
+                """,
+                (source["id"], workspace_id),
+            )
 
 
 async def find(pool: AsyncConnectionPool, token: str) -> int | None:

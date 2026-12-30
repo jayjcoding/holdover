@@ -161,7 +161,7 @@ async def change_secret(
         UPDATE sources
         SET secret = %s, secret_is_ours = false, refused = 0, last_refused_at = NULL,
             told_refused_at = NULL
-        WHERE id = %s AND workspace_id = %s AND kind <> 'generic'
+        WHERE id = %s AND workspace_id = %s AND kind <> 'generic' AND NOT is_sample
         RETURNING id, workspace_id, kind
         """,
         (vault.lock(secret), source_id, workspace_id),

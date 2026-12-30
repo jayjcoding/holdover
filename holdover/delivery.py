@@ -36,6 +36,8 @@ MAX_TRIES_WHEN_REFUSED = 3  # a clear "no" rarely turns into a yes
 REFUSALS = {400, 409, 413, 415, 422}
 JITTER = 0.1
 
+KEPT_FOR_FIRST = 16  # slots that only an app with nothing in the air may use
+
 LEASE_MARGIN_S = 15  # how long past its timeout a request may run before we presume it lost
 RESPONSE_LIMIT = 4 * 1024
 
@@ -94,10 +96,13 @@ class Reply:
 async def claim(pool: AsyncConnectionPool, limit: int) -> list[Job]:
     """Take up to `limit` due deliveries and record that each attempt has started.
 
-    Each app has its own number of slots, so a slow app can only fill its own. When there is
-    more work than room, apps take turns. An app that is down gets nothing except, when a check
-    is due, the one event that has waited longest since it was last tried. Rotating like this
-    means a bad event cannot keep an app looking down.
+    Each app has its own number of slots, so a slow app can only fill its own. The next slot goes
+    to the app using the fewest, and the last few are kept for apps using none. There are more of
+    those than a workspace can have apps, so its slow apps can never shut out a healthy one.
+
+    An app that is down gets nothing except, when a check is due, the one event that has waited
+    longest since it was last tried. Rotating like this means a bad event cannot keep an app
+    looking down.
 
     The claim is committed before any request is made: if we die after this, the lease runs out
     and `release_expired` puts the work back.
@@ -112,8 +117,9 @@ async def claim(pool: AsyncConnectionPool, limit: int) -> list[Job]:
                     SELECT FROM deliveries p WHERE p.destination_id = d.id AND p.state = 'pending'
                 )
             ),
-            picked AS (
-                SELECT next.id, next.is_check
+            queue AS (
+                SELECT next.id, next.is_check, next.turn,
+                       row_number() OVER (ORDER BY next.turn, next.id) AS place
                 FROM waiting app
                 CROSS JOIN LATERAL (
                     SELECT count(*) AS busy FROM deliveries s
@@ -121,7 +127,8 @@ async def claim(pool: AsyncConnectionPool, limit: int) -> list[Job]:
                 ) now_sending
                 CROSS JOIN LATERAL (
                     SELECT due.id, false AS is_check,
-                           row_number() OVER (ORDER BY due.next_attempt_at, due.id) AS turn
+                           busy + row_number() OVER (ORDER BY due.next_attempt_at, due.id)
+                               AS turn
                     FROM (
                         SELECT id, next_attempt_at FROM deliveries
                         WHERE destination_id = app.id AND app.down_since IS NULL
@@ -143,8 +150,10 @@ async def claim(pool: AsyncConnectionPool, limit: int) -> list[Job]:
                         FOR UPDATE SKIP LOCKED
                     ) longest
                 ) next
-                ORDER BY next.turn, next.id
-                LIMIT %(limit)s
+            ),
+            picked AS (
+                SELECT id, is_check FROM queue
+                WHERE place <= %(limit)s AND (turn <= 1 OR place <= %(limit)s - %(kept)s)
             ),
             leased AS (
                 UPDATE deliveries d
@@ -177,7 +186,7 @@ async def claim(pool: AsyncConnectionPool, limit: int) -> list[Job]:
             JOIN sources s ON s.id = e.source_id
             ORDER BY leased.id
             """,
-            {"limit": limit, "margin": LEASE_MARGIN_S},
+            {"limit": limit, "kept": KEPT_FOR_FIRST, "margin": LEASE_MARGIN_S},
         )
         rows = await claimed.fetchall()
     return [

@@ -17,7 +17,7 @@
   </li>
   <li>
     <h2>Send made-up events</h2>
-    {% if others %}<p class="intro">These also go to {{ others | join(" and ") }}. Pause {{ "it" if others | length == 1 else "them" }} in <a href="/setup#your-apps">Setup</a> if you do not want that.</p>{% endif %}
+    {% if others %}<p class="intro">These go only to the sample apps, never to {{ others | join(" or ") }}.</p>{% endif %}
     <form hx-post="/try/send" hx-target="#sent" hx-disabled-elt="find button">
       <div class="choices">{% for kind, words in kinds.items() %}<label><input type="radio" name="kind" value="{{ kind }}" {{ "checked" if loop.first }}><span>{{ words }}</span></label>{% endfor %}</div>
       <div class="buttons"><button class="primary" name="count" value="1">Send 1</button><button name="count" value="10">Send 10</button><button name="count" value="100">Send 100</button></div>

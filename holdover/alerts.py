@@ -228,7 +228,12 @@ async def _apps_back(conn: AsyncConnection) -> None:
             words = [f"{_count(held, 'event', 'events')} arrived late.", "Nothing to do."]
         else:
             words = [f"{arrived:,} of {held:,} events have arrived."]
-            words += [f"{_count(stuck, 'needs', 'need')} you."] if stuck else ["The rest follow."]
+            if stuck:
+                words.append(f"{_count(stuck, 'needs', 'need')} you.")
+            elif incident["going"]:
+                words.append("The rest follow.")
+            if left := incident["cancelled"]:
+                words.append(f"{left:,} {'was' if left == 1 else 'were'} left unsent.")
         await _say(conn, row["workspace_id"], _about(incident, "is back", words))
         await conn.execute("UPDATE incidents SET told_back_at = now() WHERE id = %s", (row["id"],))
         if stuck:  # said just now, so do not say it again below

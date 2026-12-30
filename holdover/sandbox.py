@@ -7,7 +7,7 @@ import httpx
 from fastapi import APIRouter, Depends, Form, Request
 from fastapi.responses import HTMLResponse, PlainTextResponse
 
-from . import samples, senders
+from . import samples, senders, workspaces
 from .access import Workspace, page, same_site, templates
 from .vault import Unreadable
 
@@ -83,9 +83,9 @@ async def send_samples(
     """Sign made-up events and post them to our own public address, like a real sender."""
     state = request.app.state
     async with state.pool.connection() as conn:
+        await workspaces.add_sample_senders(conn, state.vault, workspace_id)
         found = await conn.execute(
-            "SELECT kind, url_key, secret FROM sources"
-            " WHERE workspace_id = %s AND secret IS NOT NULL",
+            "SELECT kind, url_key, secret FROM sources WHERE workspace_id = %s AND is_sample",
             (workspace_id,),
         )
         rows = {row["kind"]: row for row in await found.fetchall()}

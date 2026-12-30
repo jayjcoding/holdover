@@ -34,7 +34,7 @@ async def _setup(
             SELECT s.id, s.kind, s.name, s.url_key, s.secret IS NOT NULL AS signed,
                    s.secret_is_ours, s.refused, s.last_refused_at,
                    (SELECT count(*) FROM refused_requests r WHERE r.source_id = s.id) AS aside
-            FROM sources s WHERE s.workspace_id = %s ORDER BY s.id
+            FROM sources s WHERE s.workspace_id = %s AND NOT s.is_sample ORDER BY s.id
             """,
             (workspace_id,),
         )
@@ -73,6 +73,7 @@ async def _setup(
         turned_back=turned_back,
         apps=rows,
         most_apps=apps.MOST_APPS,
+        most_at_once=apps.MOST_AT_ONCE,
         base_url=base_url,
         where_to_paste=WHERE_TO_PASTE,
         secret_words=SECRET_WORDS,
@@ -148,7 +149,7 @@ async def save_app(
     app_id: int,
     name: Name,
     timeout_s: Annotated[int, Form(ge=1, le=30)],
-    slots: Annotated[int, Form(ge=1, le=50)],
+    slots: Annotated[int, Form(ge=1, le=apps.MOST_AT_ONCE)],
     url: Url = "",
     senders: Senders = None,
 ):

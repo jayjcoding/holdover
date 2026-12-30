@@ -59,7 +59,9 @@ class Space:
         self.pool, self.client, self.vault = pool, client, Vault(APP_SECRET)
         self.token = await workspaces.create(pool, self.vault, "http://holdover.test")
         self.id = await workspaces.find(pool, self.token)
-        rows = await self.rows("SELECT * FROM sources WHERE workspace_id = %s", self.id)
+        rows = await self.rows(
+            "SELECT * FROM sources WHERE workspace_id = %s AND NOT is_sample", self.id
+        )
         self.sources = {row["kind"]: row for row in rows}
         rows = await self.rows("SELECT * FROM destinations WHERE workspace_id = %s", self.id)
         self.apps = {row["name"]: row["id"] for row in rows}

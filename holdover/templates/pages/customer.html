@@ -8,10 +8,13 @@
 {% if open %}
 <p class="lede">{{ ui.plural(open | map(attribute="leg.event_id") | unique | list | length, "event has", "events have") }} not reached one of your apps.</p>
 {% elif trouble %}
-<p class="lede">Everything has arrived, though some of it was late.</p>
+<p class="lede">What we sent has arrived, though some of it was late.</p>
+{% elif unsent == theirs | length %}
+<p class="lede">None of this was sent to {{ "an app" if unsent == 1 else "every app" }}.</p>
 {% else %}
-<p class="lede">Everything about them arrived on time. If something is wrong, it happened inside the app.</p>
+<p class="lede">What we sent about them arrived on time. If something is wrong, it happened inside the app.</p>
 {% endif %}
+{% if unsent %}<p class="notice"><strong>{{ ui.plural(unsent, "event was", "events were") }} not sent to every app.</strong> You left {{ "it" if unsent == 1 else "them" }} unsent, or no app was connected. <a href="/events?status=not_sent&amp;q={{ person.email | urlencode }}">See {{ "it" if unsent == 1 else "them" }}</a></p>{% endif %}
 {% macro verdicts(ratings) %}
 <ul class="rows people">
   {% for rating in ratings %}

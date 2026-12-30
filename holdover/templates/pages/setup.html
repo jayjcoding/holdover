@@ -24,7 +24,7 @@
       <details {{ "open" if source.refused }}><summary>{{ "Signing secret: not saved yet" if source.secret_is_ours else "Signing secret: saved" }}</summary>
         <form method="post" action="/sources/{{ source.id }}/secret">
           <label>{{ secret_words[source.kind] }}<input name="secret" type="password" autocomplete="off" required maxlength="500" placeholder="{{ '' if source.secret_is_ours else 'Saved. Type a new one to replace it' }}"></label>
-          {% if source.secret_is_ours %}<p class="quiet">Until then, only made-up events from Try it are accepted here.</p>{% endif %}
+          {% if source.secret_is_ours %}<p class="quiet">Until then, everything sent here is refused, and the first 100 are kept aside. Made-up events from Try it do not come this way.</p>{% endif %}
           <button>Save secret</button>
         </form>
         {% if source.aside %}<form method="post" action="/sources/{{ source.id }}/discard"><button class="small">Discard {{ ui.plural(source.aside, "refused request", "refused requests") }}</button></form>{% endif %}
@@ -52,7 +52,7 @@
           <label>Name<input name="name" value="{{ typed.name if typed else app.name }}" required maxlength="60"></label>
           {% if not app.is_sample %}<label>Address<input name="url" type="url" value="{{ typed.url if typed else app.url }}" required maxlength="2000"></label>{% endif %}
           <label>Wait for an answer, seconds<input name="timeout_s" type="number" min="1" max="30" value="{{ app.timeout_s }}" required></label>
-          <label>Most requests at once<input name="slots" type="number" min="1" max="50" value="{{ app.max_in_flight }}" required></label>
+          <label>Most requests at once<input name="slots" type="number" min="1" max="{{ most_at_once }}" value="{{ app.max_in_flight }}" required></label>
           {{ senders(app.senders) }}
           <div class="buttons"><button class="primary">Save</button>{% if not app.paused_at %}<button formaction="/apps/{{ app.id }}/pause" formnovalidate>Pause, and hold its events</button>{% endif %}<button type="button" class="needs-you" data-opens="remove-{{ app.id }}">Remove</button></div>
         </form>

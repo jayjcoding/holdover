@@ -57,13 +57,17 @@ async def send_again(
         UPDATE deliveries v
         SET state = 'pending', tries = 0, next_attempt_at = now(), finished_at = NULL,
             asked_at = now(), recovery_id = %(recovery)s
-        FROM events e, destinations d
+        FROM events e JOIN sources s ON s.id = e.source_id, destinations d
         WHERE e.id = v.event_id AND d.id = v.destination_id AND v.state = ANY(%(states)s)
+          -- Before samples had senders of their own, one could have gone to a real app.
+          AND (NOT s.is_sample
+               OR EXISTS (SELECT FROM sample_apps m WHERE m.destination_id = d.id))
           AND e.workspace_id = %(workspace)s AND e.id = ANY(%(events)s)
           AND d.removed_at IS NULL AND (%(app)s::bigint IS NULL OR d.id = %(app)s)
         """,
         values,
     )
+    # The routes used here keep made-up events away from real apps, as they do on arrival.
     # Apps connected after the event arrived have no delivery for it yet.
     added = await conn.execute(
         """

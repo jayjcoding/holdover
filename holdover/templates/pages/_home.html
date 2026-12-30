@@ -5,6 +5,7 @@
 {% set down = running | selectattr("down_since") | list %}
 {% set returning = running | rejectattr("down_since") | selectattr("slots_now") | selectattr("waiting") | list %}
 {% set retrying = running | sum(attribute="retrying") %}
+{% set arrived = apps | sum(attribute="delivered") %}
 {% set waiting = running | sum(attribute="waiting") %}
 {% macro levels() %}{% if incident and incident.levels %}<p class="levels">{% for value, number in incident.levels.items() if number and value > 1 %}<span>{{ ui.level(value) }} {{ ui.plural(number, "customer", "customers") }}</span>{% endfor %}</p>{% endif %}{% endmacro %}
 {% macro names(list) %}{{ list | map(attribute="name") | join(" and ") }} {{ "is" if list | length == 1 else "are" }}{% endmacro %}
@@ -50,18 +51,19 @@
 <h1>{{ names(paused) }} paused.</h1>
 <p class="lede">{% set held = paused | sum(attribute="waiting") %}{% if held %}{{ ui.plural(held, "event is", "events are") }} held until you resume.{% else %}Nothing is waiting for it.{% endif %}</p>
 <div class="buttons"><a class="button" id="go-setup" href="/setup#your-apps">Resume in Setup</a></div>
-{% elif counts.not_sent %}
-<h1>Nothing is waiting.</h1>
-<p class="lede">{{ ui.plural(counts.total, "event", "events") }} stored. <a id="see-unsent" href="/events?status=not_sent">{{ "{:,}".format(counts.not_sent) }} never went to an app.</a></p>
+{% elif not arrived %}
+<h1>Nothing has been sent on.</h1>
+<p class="lede">{{ ui.plural(counts.total, "event is", "events are") }} stored here, and nothing is waiting.</p>
 {% else %}
-<h1>Everything got through.</h1>
+<h1>{{ "Everything we sent has arrived." if counts.not_sent else "Everything got through." }}</h1>
 {% if incident and incident.held and incident.arrived == incident.held %}
-<p class="lede">{{ incident.app }} was down for {{ ui.lasted(incident.began_at, incident.back_at, long=true) }}, from {{ ui.when(incident.began_at) }}. {{ "The event it missed has" if incident.held == 1 else "All " ~ "{:,}".format(incident.held) ~ " events it missed have" }} reached it since. There is nothing to do.</p>
+<p class="lede">{{ incident.app }} was down for {{ ui.lasted(incident.began_at, incident.back_at, long=true) }}, from {{ ui.when(incident.began_at) }}. {{ "The event it missed has" if incident.held == 1 else "All " ~ "{:,}".format(incident.held) ~ " events it missed have" }} reached it since.{% if not counts.not_sent %} There is nothing to do.{% endif %}</p>
 <div class="buttons"><a class="button" id="who" href="/incidents/{{ incident.id }}">See what happened</a></div>
 {% else %}
-<p class="lede">{{ ui.plural(counts.total, "event", "events") }} received, all accepted by every app.</p>
+<p class="lede">{{ ui.plural(counts.total, "event", "events") }} came in, and {{ "the 1 delivery" if arrived == 1 else "all " ~ "{:,}".format(arrived) ~ " deliveries" }} to your apps {{ "was" if arrived == 1 else "were" }} accepted.</p>
 {% endif %}
 {% endif %}
+{% if counts.not_sent and apps %}<p class="notice"><strong>{{ ui.plural(counts.not_sent, "event was", "events were") }} not sent to every app.</strong> You left {{ "it" if counts.not_sent == 1 else "them" }} unsent, or no app was connected. <a id="see-unsent" href="/events?status=not_sent">See {{ "it" if counts.not_sent == 1 else "them" }}</a></p>{% endif %}
 {% if full %}<p class="notice alarm"><strong class="needs-you">Storage is full, so new events are being refused.</strong> Everything stored is waiting or needs you, and we do not delete those. <a id="make-room" href="/events?status=gave_up">Send them, or leave them, to make room</a></p>{% endif %}
 {% for source in refusing %}<p class="notice alarm"><strong class="needs-you">{{ ui.plural(source.refused, "request", "requests") }} from {{ source.name }} {{ "was" if source.refused == 1 else "were" }} refused</strong> because the signature did not match. Save the right secret to let them in. <a id="fix-{{ loop.index }}" href="/setup#senders">Fix it in Setup</a></p>{% endfor %}
 {% for channel in channels if channel.problem %}<p class="notice alarm"><strong class="needs-you">Alerts are not reaching {{ channel.name }}.</strong> {{ channel.problem }}. <a id="channel-{{ channel.id }}" href="/setup#alerts">Look in Setup</a></p>{% endfor %}

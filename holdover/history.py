@@ -27,10 +27,11 @@ STATUS = {
     "gave_up": f"EXISTS ({_LEG} AND v.state = 'gave_up')",
     "waiting": f"EXISTS ({_LEG} AND v.state IN ('pending', 'sending'))",
     "delivered": f"EXISTS ({_LEG}) AND NOT EXISTS ({_LEG} AND v.state <> 'delivered')",
-    "not_sent": """NOT EXISTS (
+    # Left unsent for some app, or never sent to any.
+    "not_sent": f"""(EXISTS ({_LEG} AND v.state = 'cancelled') OR NOT EXISTS (
         SELECT FROM deliveries v JOIN destinations d ON d.id = v.destination_id
         WHERE v.event_id = e.id AND (v.state = 'delivered'
-              OR (v.state <> 'cancelled' AND d.removed_at IS NULL)))""",
+              OR (v.state <> 'cancelled' AND d.removed_at IS NULL))))""",
 }
 _MATCHES = f"""
     e.workspace_id = %(workspace)s
@@ -78,6 +79,7 @@ async def counts(conn: AsyncConnection, workspace_id: int, wanted: Filter) -> di
             SELECT event_id,
                    bool_or(shown AND state = 'gave_up') AS gave_up,
                    bool_or(shown AND state IN ('pending', 'sending')) AS waiting,
+                   bool_or(shown AND state = 'cancelled') AS left_unsent,
                    bool_or(shown) AND bool_and(NOT shown OR state = 'delivered') AS delivered,
                    bool_or(state = 'delivered' OR (state <> 'cancelled' AND NOT removed)) AS sent
             FROM legs GROUP BY event_id
@@ -86,7 +88,7 @@ async def counts(conn: AsyncConnection, workspace_id: int, wanted: Filter) -> di
                count(*) FILTER (WHERE gave_up) AS gave_up,
                count(*) FILTER (WHERE waiting) AS waiting,
                count(*) FILTER (WHERE delivered) AS delivered,
-               count(*) FILTER (WHERE sent IS NOT TRUE) AS not_sent
+               count(*) FILTER (WHERE left_unsent OR sent IS NOT TRUE) AS not_sent
         FROM matching m LEFT JOIN summed ON summed.event_id = m.id
         """,
         wanted.values(workspace_id),
@@ -276,6 +278,14 @@ def trouble(events: list[dict], now: datetime, late_s: int = 60) -> list[impact.
         if rating.is_open
         or (rating.leg.arrived_at - rating.leg.received_at).total_seconds() > late_s
     ]
+
+
+def unsent(event: dict) -> bool:
+    """Whether some app we still have was not sent this event, or no app ever was."""
+    current = [leg for leg in event["legs"] if not leg["removed_at"]]
+    return any(leg["state"] == "cancelled" for leg in current) or not any(
+        leg["state"] != "cancelled" for leg in event["legs"]
+    )
 
 
 def readable(body: bytes) -> tuple[str, str | None]:

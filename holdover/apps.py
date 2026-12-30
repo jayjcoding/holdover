@@ -6,6 +6,7 @@ from psycopg_pool import AsyncConnectionPool
 from . import incidents
 
 MOST_APPS = 10  # this is a public demo; each app multiplies what we send
+MOST_AT_ONCE = 10  # requests to one app
 
 
 async def add(
@@ -64,14 +65,17 @@ async def change(
 async def _connect(
     conn: AsyncConnection, workspace_id: int, app_id: int, source_ids: list[int]
 ) -> None:
+    """Choose the app's real senders. Sample senders are tied to the sample apps for good."""
     await conn.execute(
-        "DELETE FROM routes WHERE destination_id = %s AND source_id <> ALL(%s)",
+        "DELETE FROM routes r USING sources s"
+        " WHERE s.id = r.source_id AND NOT s.is_sample"
+        " AND r.destination_id = %s AND r.source_id <> ALL(%s)",
         (app_id, source_ids),
     )
     await conn.execute(
         """
         INSERT INTO routes (source_id, destination_id)
-        SELECT id, %s FROM sources WHERE workspace_id = %s AND id = ANY(%s)
+        SELECT id, %s FROM sources WHERE workspace_id = %s AND id = ANY(%s) AND NOT is_sample
         ON CONFLICT DO NOTHING
         """,
         (app_id, workspace_id, source_ids),

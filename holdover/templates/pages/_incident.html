@@ -17,7 +17,7 @@
 {% if incident.removed_at %}
 <p class="lede">You have since removed {{ app }}. It got {{ "{:,}".format(incident.arrived) }} of the {{ ui.plural(held, "event", "events") }} it missed.</p>
 {% elif open %}
-<p class="lede">It is back and has {{ "{:,}".format(incident.arrived) }} of the {{ ui.plural(held, "event", "events") }} it missed. {% if going %}{{ "{:,}".format(going) }} more to go. {% endif %}{% if incident.answer and incident.answer.status %}It did not accept {{ "{:,}".format(open) }}, last answering <code>{{ incident.answer.status }} {{ incident.answer.text }}</code>.{% else %}{{ "{:,}".format(open) }} could not be delivered.{% endif %} Fix that in {{ app }}, then send {{ "it" if open == 1 else "them" }} again.</p>
+<p class="lede">It is back and has {{ "{:,}".format(incident.arrived) }} of the {{ ui.plural(held, "event", "events") }} it missed. {% if going %}{{ "{:,}".format(going) }} more to go. {% endif %}{% if incident.answer and incident.answer.status %}It did not accept {{ "{:,}".format(open) }}, last answering <code>{{ incident.answer.status }} {{ incident.answer.text }}</code>.{% else %}{{ "{:,}".format(open) }} could not be delivered.{% endif %} Fix that in {{ app }}, then send {{ "it" if open == 1 else "them" }} again.{% if incident.cancelled %} You left {{ "{:,}".format(incident.cancelled) }} unsent.{% endif %}</p>
 <div class="buttons">
   <button class="primary" id="again" data-opens="send-again">Send the {{ ui.plural(open, "event", "events") }} again</button>
   <a class="button" id="look" href="/events?status=gave_up&amp;app={{ incident.destination_id }}">Look at {{ "it" if open == 1 else "them" }} first</a>

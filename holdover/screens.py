@@ -268,6 +268,7 @@ async def customer(request: Request, workspace_id: Workspace, email: str):
         by_id={e["id"]: e for e in theirs},
         now=latest["now"],
         most=MOST_FOR_ONE_CUSTOMER,
+        unsent=sum(map(history.unsent, theirs)),
     )
 
 
