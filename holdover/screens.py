@@ -7,7 +7,7 @@ from uuid import UUID, uuid4
 from fastapi import APIRouter, Depends, Form, HTTPException, Request, Response
 from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse
 
-from . import apps, history, recovery
+from . import alerts, apps, history, incidents, recovery, timeline
 from .access import Workspace, page, same_site, templates
 from .history import Filter
 
@@ -34,6 +34,8 @@ async def now_context(pool, workspace_id: int) -> dict:
         found = await conn.execute(
             """
             SELECT d.id, d.name, d.down_since, d.paused_at, d.slots_now,
+                   (SELECT i.id FROM incidents i
+                    WHERE i.destination_id = d.id AND i.back_at IS NULL) AS incident_id,
                    greatest(0, ceil(extract(epoch FROM d.next_check_at - now())))::int
                        AS check_in_s,
                    count(v.id) FILTER (WHERE v.state = 'delivered') AS delivered,
@@ -49,12 +51,30 @@ async def now_context(pool, workspace_id: int) -> dict:
         rows = await found.fetchall()
         counts = await history.counts(conn, workspace_id, Filter())
         latest = await history.events(conn, workspace_id, Filter(), limit=8)
+        incident = await incidents.news(conn, workspace_id)
+        found = await conn.execute("SELECT now() AS now")
+        now = (await found.fetchone())["now"]
+        lanes = await timeline.draw(
+            conn,
+            workspace_id,
+            now,
+            *((incident["began_at"], incident["back_at"]) if incident else ()),
+        )
+        found = await conn.execute(
+            "SELECT name, refused FROM sources WHERE workspace_id = %s AND refused > 0 ORDER BY id",
+            (workspace_id,),
+        )
+        refusing = await found.fetchall()
+        channels = (await alerts.overview(conn, workspace_id))["channels"]
     silent_s = await worker_silent_for(pool)
     return {
-        "base": "",
         "apps": rows,
         "counts": counts,
         "events": latest,
+        "incident": incident,
+        "lanes": lanes,
+        "refusing": refusing,
+        "channels": channels,
         "worker_silent": silent_s is None or silent_s > WORKER_SILENT_AFTER_S,
     }
 
@@ -71,8 +91,15 @@ async def now_fragment(request: Request, workspace_id: Workspace):
 
 
 @router.post("/apps/{app_id}/check", dependencies=[Depends(same_site)])
-async def check_now(request: Request, workspace_id: Workspace, app_id: int):
+async def check_now(
+    request: Request,
+    workspace_id: Workspace,
+    app_id: int,
+    from_incident: Annotated[int | None, Form()] = None,
+):
     await apps.check_now(request.app.state.pool, workspace_id, app_id)
+    if from_incident:
+        return RedirectResponse(f"/incidents/{from_incident}", 303)
     return await now_fragment(request, workspace_id)
 
 
@@ -182,7 +209,7 @@ async def event_journeys(request: Request, workspace_id: Workspace, event_id: in
     async with request.app.state.pool.connection() as conn:
         found = await _event_or_404(conn, workspace_id, event_id)
     return templates.TemplateResponse(
-        request, "pages/_journeys.html", {"base": "", "event": found}
+        request, "pages/_journeys.html", {"event": found}
     )  # fmt: skip
 
 
@@ -257,13 +284,22 @@ async def send_again(
     app: Annotated[str, Form()] = "",
     source: Annotated[str, Form()] = "",
     from_event: Annotated[bool, Form()] = False,  # pressed on an event's own page
+    incident: Annotated[int | None, Form()] = None,  # everything stuck in one outage
 ):
     wanted = _filter(q, status, app, source)
     async with request.app.state.pool.connection() as conn:
-        chosen = await history.ids(conn, workspace_id, wanted, up_to) if matching else event or []
+        only_app = wanted.app
+        if incident:
+            only_app, chosen = await incidents.stuck(conn, workspace_id, incident)
+        elif matching:
+            chosen = await history.ids(conn, workspace_id, wanted, up_to)
+        else:
+            chosen = event or []
         number = await recovery.send_again(
-            conn, workspace_id, once, chosen, wanted.app, to_every_app=to == "every"
+            conn, workspace_id, once, chosen, only_app, to_every_app=to == "every"
         )
+    if incident:
+        return RedirectResponse(f"/incidents/{incident}?recovery_id={number}", 303)
     if from_event and len(chosen) == 1:
         return RedirectResponse(f"/events/{chosen[0]}?recovery={number}", 303)
     return RedirectResponse("/events?" + _query(wanted, recovery=number), 303)

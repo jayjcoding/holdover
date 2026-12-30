@@ -1,0 +1,80 @@
+{% import "pages/_parts.html" as ui %}
+{% set app, open, held, going = incident.app, incident.gave_up, incident.held, incident.going %}
+{% set moving = not incident.back_at or going %}
+<div id="incident" {% if moving %}hx-get="/incidents/{{ incident.id }}/now" hx-trigger="every 3s [document.visibilityState === 'visible' &amp;&amp; !document.querySelector('dialog[open]')]" hx-swap="outerHTML"{% endif %}>
+<p class="crumb"><a id="all-incidents" href="/incidents">Incidents</a> <span class="quiet">{{ ui.when(incident.began_at) }} to {% if incident.back_at %}{{ ui.when(incident.back_at, bare=true) }}{% else %}now{% endif %}</span></p>
+{% if not incident.back_at %}
+<h1 class="holding">{{ app }} has been down for {{ ui.lasted(incident.began_at, incident.now, long=true) }}.</h1>
+<p class="lede">{{ incident.why }} {% if incident.paused_at %}You have paused it, so its events are held until you resume.{% elif going %}{{ ui.plural(going, "event is", "events are") }} safe here and will go out by themselves when it is back.{% else %}Nothing is waiting for it.{% endif %}{% if open %} <strong class="needs-you">{{ ui.plural(open, "event needs", "events need") }} you.</strong>{% endif %}</p>
+{% if going and not incident.paused_at %}
+<div class="buttons">
+  <form method="post" action="/apps/{{ incident.destination_id }}/check"><input type="hidden" name="from_incident" value="{{ incident.id }}"><button class="primary" id="check">Check {{ app }} now</button></form>
+  <span class="quiet">{% if incident.check_in_s %}Next check in {{ incident.check_in_s }} s{% else %}Checking now{% endif %}</span>
+</div>
+{% endif %}
+{% else %}
+<h1>{{ app }} was down for {{ ui.lasted(incident.began_at, incident.back_at, long=true) }}.{% if open %} <span class="needs-you">{{ ui.plural(open, "event needs", "events need") }} you.</span>{% endif %}</h1>
+{% if incident.removed_at %}
+<p class="lede">You have since removed {{ app }}. It got {{ "{:,}".format(incident.arrived) }} of the {{ ui.plural(held, "event", "events") }} it missed.</p>
+{% elif open %}
+<p class="lede">It is back and has {{ "{:,}".format(incident.arrived) }} of the {{ ui.plural(held, "event", "events") }} it missed. {% if going %}{{ "{:,}".format(going) }} more to go. {% endif %}{% if incident.answer and incident.answer.status %}It did not accept {{ "{:,}".format(open) }}, last answering <code>{{ incident.answer.status }} {{ incident.answer.text }}</code>.{% else %}{{ "{:,}".format(open) }} could not be delivered.{% endif %} Fix that in {{ app }}, then send {{ "it" if open == 1 else "them" }} again.</p>
+<div class="buttons">
+  <button class="primary" id="again" data-opens="send-again">Send the {{ ui.plural(open, "event", "events") }} again</button>
+  <a class="button" id="look" href="/events?status=gave_up&amp;app={{ incident.destination_id }}">Look at {{ "it" if open == 1 else "them" }} first</a>
+</div>
+{% elif going %}
+<p class="lede">It is back. Sending what it missed, oldest first: {{ "{:,}".format(incident.arrived) }} of {{ "{:,}".format(held) }} have arrived.</p>
+{% elif held == 1 %}
+<p class="lede">It is back, and the event it missed has arrived. There is nothing to do.</p>
+{% else %}
+<p class="lede">It is back, and all {{ "{:,}".format(held) }} events it missed have arrived. There is nothing to do.</p>
+{% endif %}
+{% endif %}
+
+{% if lanes %}{{ ui.timeline(lanes) }}{% endif %}
+
+<div class="split">
+<section aria-labelledby="who-title">
+  {% set people = incident.affected %}
+  <div class="heading">
+    <h2 id="who-title">{% if people %}{{ ui.plural(people | length, "customer", "customers") }} affected{% else %}No customers affected{% endif %}</h2>
+    {% if people %}<span class="actions"><button class="small" id="copy-emails" data-copies="{{ people | map(attribute='customer') | join(', ') }}">Copy emails</button><a class="button small" id="csv" href="/incidents/{{ incident.id }}.csv">Download CSV</a></span>{% endif %}
+  </div>
+  {% if incident.levels.values() | select | list | length > 1 %}
+  <div class="chips" role="group" aria-label="Show customers by level">
+    <button class="chip" id="level-all" data-shows="" aria-pressed="true">All {{ people | length }}</button>
+    {% for value, number in incident.levels.items() if number %}<button class="chip" id="level-{{ value.value }}" data-shows="{{ value.value }}" aria-pressed="false">{{ ui.level(value) }} {{ number }}</button>{% endfor %}
+  </div>
+  {% endif %}
+  {% if unsettled %}<ol class="rows people">{% for person in unsettled %}{{ ui.person_row(person, incident, was(person)) }}{% endfor %}</ol>{% endif %}
+  {% if settled %}
+  {% set list %}<ol class="rows people">{% for person in settled %}{{ ui.person_row(person, incident, was(person)) }}{% endfor %}</ol>{% endset %}
+  {# People with nothing left to fix step back while others still need attention. #}
+  {% if unsettled %}<details class="settled" id="settled"><summary>{{ ui.plural(settled | length, "customer is", "customers are") }} sorted. Their events arrived late, but they arrived.</summary>{{ list }}</details>{% else %}{{ list }}{% endif %}
+  {% endif %}
+  {% if not_shown %}<p class="quiet">{{ ui.plural(not_shown, "more customer is", "more customers are") }} not shown here. Download the CSV for all of them.</p>{% endif %}
+  {% if incident.not_rated > 0 %}<p class="quiet">This was a large outage. {{ ui.plural(incident.not_rated, "event is", "events are") }} not counted in these ratings.</p>{% endif %}
+  {% if incident.nameless %}<p class="quiet">{% if people %}{{ ui.plural(incident.nameless, "more event names", "more events name") }}{% else %}{{ ui.plural(incident.nameless, "event names", "events name") }}{% endif %} no customer, such as a code push.</p>{% endif %}
+</section>
+
+<aside aria-labelledby="log-title">
+  <h2 id="log-title">What happened</h2>
+  <ol class="log">{% for at, words in incident.story %}<li>{{ ui.when(at, bare=true) }}<span>{{ words }}</span></li>{% endfor %}</ol>
+  <details class="explain" id="explain-levels">
+    <summary>How High, Medium and Low are decided</summary>
+    <dl>
+      <dt>{{ ui.level(Level.HIGH) }}</dt><dd>They paid, and an app has gone over 15 minutes without the event or did not accept it. Also a refund or dispute that was not accepted.</dd>
+      <dt>{{ ui.level(Level.MEDIUM) }}</dt><dd>Another change has not arrived, a payment is waiting under 15 minutes, or a payment arrived over an hour late.</dd>
+      <dt>{{ ui.level(Level.LOW) }}</dt><dd>Everything has arrived.</dd>
+    </dl>
+  </details>
+</aside>
+</div>
+
+{% if open and incident.back_at and not incident.removed_at %}
+{% call ui.confirm("send-again", "Send " ~ ui.plural(open, "event", "events") ~ " to " ~ app ~ " again?", "/recover", "Send again", once) %}
+<input type="hidden" name="incident" value="{{ incident.id }}">
+<p>If {{ app }} has not been fixed yet, it will turn {{ "it" if open == 1 else "them" }} away again, and {{ "it" if open == 1 else "they" }} will stay safe here. Other apps get nothing.</p>
+{% endcall %}
+{% endif %}
+</div>

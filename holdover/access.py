@@ -13,7 +13,13 @@ from . import workspaces
 COOKIE = "holdover"
 COOKIE_AGE_S = 60 * 60 * 24 * 60
 
-PLACES = [("", "Now"), ("/events", "Events"), ("/setup", "Setup"), ("/try", "Try it")]
+PLACES = [
+    ("", "Now"),
+    ("/incidents", "Incidents"),
+    ("/events", "Events"),
+    ("/setup", "Setup"),
+    ("/try", "Try it"),
+]
 NOTICES = {
     "saved": "Saved.",
     "added": "App added. It gets every new event from the senders you ticked.",
@@ -21,6 +27,9 @@ NOTICES = {
     "paused": "Paused. Its events will be held here until you resume.",
     "resumed": "Resumed. Everything held for it is on its way.",
     "secret": "Secret saved. Events signed with it will be accepted from now on.",
+    "alert-on": "Alerts are on. A first one is on its way to it.",
+    "alert-test": "A test alert is on its way. It can take a few seconds.",
+    "alert-off": "Removed. It gets no more alerts.",
 }
 
 templates = Jinja2Templates(directory=Path(__file__).parent / "templates")
@@ -63,7 +72,6 @@ async def page(
         )
         needs_you = (await found.fetchone())["n"]
     shared = {
-        "base": "",
         "path": request.url.path,
         "places": PLACES,
         "needs_you": needs_you,

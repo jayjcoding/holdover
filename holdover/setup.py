@@ -5,7 +5,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 
-from . import apps, outbound
+from . import alerts, apps, outbound, push
 from .access import COOKIE, Workspace, page, same_site
 
 router = APIRouter()
@@ -51,6 +51,7 @@ async def _setup(
             (workspace_id,),
         )
         rows = await found.fetchall()
+        told = await alerts.overview(conn, workspace_id)
     base_url = request.app.state.settings.base_url
     return await page(
         request,
@@ -65,6 +66,8 @@ async def _setup(
         secret_words=SECRET_WORDS,
         workspace_link=f"{base_url}/w/{request.cookies[COOKIE]}",
         problem=problem or {},
+        push_key=request.app.state.push_key,
+        **told,
     )
 
 
@@ -88,7 +91,8 @@ async def save_secret(
         await conn.execute(
             """
             UPDATE sources
-            SET secret = %s, secret_is_ours = false, refused = 0, last_refused_at = NULL
+            SET secret = %s, secret_is_ours = false, refused = 0, last_refused_at = NULL,
+                told_refused_at = NULL
             WHERE id = %s AND workspace_id = %s AND kind <> 'generic'
             """,
             (request.app.state.vault.lock(secret.strip()), source_id, workspace_id),
@@ -170,3 +174,58 @@ async def remove_app(request: Request, workspace_id: Workspace, app_id: int):
     async with request.app.state.pool.connection() as conn:
         await apps.remove(conn, workspace_id, app_id)
     return _done("removed", "your-apps")
+
+
+# Alerts
+
+
+@router.post("/alerts/browser", dependencies=[Depends(same_site)])
+async def alert_browser(
+    request: Request,
+    workspace_id: Workspace,
+    endpoint: Url,
+    p256dh: Annotated[str, Form(max_length=200)],
+    auth: Annotated[str, Form(max_length=100)],
+):
+    if not push.is_push_service(endpoint) or not push.is_usable(p256dh, auth):
+        raise HTTPException(422, "We do not know this browser’s notification service.")
+    name = alerts.browser_name(request.headers.get("user-agent", ""))
+    address = {"url": endpoint, "p256dh": p256dh, "auth": auth}
+    return await _add_channel(request, workspace_id, "push", name, address)
+
+
+@router.post("/alerts/webhook", dependencies=[Depends(same_site)])
+async def alert_webhook(request: Request, workspace_id: Workspace, url: Url):
+    url = url.strip()
+    problem = await alerts.webhook_problem(url, request.app.state.settings.base_url)
+    if problem:
+        typed = {"app": "webhook", "words": problem, "url": url}
+        return await _setup(request, workspace_id, 422, typed)
+    name = alerts.webhook_name(url)
+    return await _add_channel(request, workspace_id, "webhook", name, {"url": url})
+
+
+async def _add_channel(request: Request, workspace_id: int, kind: str, name: str, address: dict):
+    state = request.app.state
+    async with state.pool.connection() as conn:
+        added = await alerts.add_channel(conn, state.vault, workspace_id, kind, name, address)
+    if not added:
+        words = f"Alerts can go to up to {alerts.MOST_CHANNELS} places. Remove one first."
+        return await _setup(
+            request, workspace_id, 422, {"app": "webhook", "words": words, "url": ""}
+        )
+    return _done("alert-on", "alerts")
+
+
+@router.post("/alerts/{channel_id}/test", dependencies=[Depends(same_site)])
+async def alert_test(request: Request, workspace_id: Workspace, channel_id: int):
+    async with request.app.state.pool.connection() as conn:
+        await alerts.test_channel(conn, workspace_id, channel_id)
+    return _done("alert-test", "alerts")
+
+
+@router.post("/alerts/{channel_id}/remove", dependencies=[Depends(same_site)])
+async def alert_remove(request: Request, workspace_id: Workspace, channel_id: int):
+    async with request.app.state.pool.connection() as conn:
+        await alerts.remove_channel(conn, workspace_id, channel_id)
+    return _done("alert-off", "alerts")

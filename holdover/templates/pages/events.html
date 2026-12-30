@@ -32,7 +32,7 @@
       {% if filters.status in ("gave_up", "not_sent") %}<button type="button" class="primary" data-opens="send-matching">Send all {{ "{:,}".format(matching) }} again</button>{% endif %}
     </span>
   </div>
-  <ol class="rows">{% for event in found %}{{ ui.event_row(event, base, pick=true) }}{% endfor %}</ol>
+  <ol class="rows">{% for event in found %}{{ ui.event_row(event, pick=true) }}{% endfor %}</ol>
 </div>
 <nav class="pages" aria-label="Pages">
   <span class="quiet">{% if older or not first_page %}{{ found | length }} of {{ "{:,}".format(matching) }}{% else %}That is all of them{% endif %}</span>

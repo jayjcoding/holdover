@@ -5,7 +5,7 @@
 {% endmacro %}
 {% block main %}
 <h1 class="page">Setup</h1>
-<nav class="chips" aria-label="On this page"><a class="chip" href="#senders">Senders</a><a class="chip" href="#your-apps">Apps</a><a class="chip" href="#access">Access</a></nav>
+<nav class="chips" aria-label="On this page"><a class="chip" href="#senders">Senders</a><a class="chip" href="#your-apps">Apps</a><a class="chip" href="#alerts">Alerts</a><a class="chip" href="#access">Access</a></nav>
 
 <section id="senders">
   <h2>Senders</h2>
@@ -72,9 +72,48 @@
   {% else %}<p class="quiet">You have {{ most_apps }} apps, which is the most a workspace can have.</p>{% endif %}
 </section>
 
+<section id="alerts">
+  <h2>Alerts</h2>
+  <p class="intro">We tell you once when an app has been down for 10 minutes, or 5 if a customer has paid and is waiting. Also when events need you or a sender’s signature stops matching, and when it is over. For sample apps we wait 1 minute.</p>
+  {% if channels %}<ul class="rows">
+    {% for channel in channels %}
+    <li class="source">
+      <strong>{{ channel.name }}</strong>
+      <span class="{{ 'needs-you' if channel.problem else 'quiet' }}">{% if channel.problem %}{{ channel.problem }}.{% elif channel.last_ok_at %}Last alert reached it at {{ ui.when(channel.last_ok_at) }}{% else %}First alert is on its way{% endif %}</span>
+      <span class="actions">{% if not channel.stopped_at %}<form method="post" action="/alerts/{{ channel.id }}/test"><button class="small">Send a test</button></form>{% endif %}<form method="post" action="/alerts/{{ channel.id }}/remove"><button class="small">Remove</button></form></span>
+    </li>
+    {% endfor %}
+  </ul>{% endif %}
+  <div id="this-browser" data-key="{{ push_key }}" data-known="{{ channels | map(attribute='address_hash') | join(' ') }}">
+    <div data-when="off" hidden><button class="{{ 'primary' if not channels }}" data-notify>Notify this browser</button> <span class="quiet">Works with this page closed</span></div>
+    <p data-when="on" hidden>This browser gets alerts.</p>
+    <p data-when="blocked" hidden>This browser is set to block notifications from Holdover. Allow them in its site settings, then reload this page.</p>
+    <p data-when="unsupported" hidden>This browser cannot show notifications. Use another browser, or a Slack or Discord address below.</p>
+    <p data-when="failed" class="needs-you" role="alert" hidden>This browser would not turn notifications on. A private window can cause that. Try a normal one, or use a Slack or Discord address below.</p>
+    <div data-when="add-first" hidden><p>To get alerts on this phone, add Holdover to your Home Screen first:</p><ol class="numbered"><li>Tap the Share button, then Add to Home Screen.</li><li>Open Holdover from its new icon.</li><li>Come back to this page and turn alerts on.</li></ol></div>
+    <noscript><p>Notifications need JavaScript. A Slack or Discord address works without it.</p></noscript>
+    <form method="post" action="/alerts/browser" hidden><input type="hidden" name="endpoint"><input type="hidden" name="p256dh"><input type="hidden" name="auth"></form>
+  </div>
+  {% set typed = problem if problem.app == "webhook" else none %}
+  <details class="add" {{ "open" if typed }}><summary class="button">Send alerts to Slack, Discord or a webhook</summary>
+    <form method="post" action="/alerts/webhook">
+      {% if typed %}<p class="needs-you" role="alert">{{ typed.words }}</p>{% endif %}
+      <label>Webhook address<input name="url" type="url" placeholder="https://hooks.slack.com/services/…" required maxlength="2000" value="{{ typed.url if typed }}"></label>
+      <p class="quiet">Make one in Slack under Incoming Webhooks, or in Discord under a channel’s Integrations.</p>
+      <button class="primary">Add and send a first alert</button>
+    </form>
+  </details>
+  {% if alerts %}
+  <details class="explain" id="past-alerts"><summary>Latest alerts</summary>
+    <ol class="rows">{% for alert in alerts %}<li class="alert"><a href="{{ alert.link }}">{{ alert.title }}</a> <span>{{ alert.words }}</span> <span class="{{ 'holding' if alert.unsent else 'quiet' }}">{{ ui.when(alert.created_at) }}{% if alert.unsent %}, not delivered to {{ alert.unsent }} yet{% endif %}</span></li>{% endfor %}</ol>
+  </details>
+  {% endif %}
+</section>
+
 <section id="access">
   <h2>Access</h2>
   <p class="intro">Open this private link on your phone to see the same workspace. Anyone who has it can see and change everything here. Keep it somewhere safe, because it is the only way back in.</p>
   <span class="address"><input readonly aria-label="Private link" value="{{ workspace_link }}"><button class="small" data-copies="{{ workspace_link }}">Copy</button></span>
 </section>
+<script src="/static/alerts.js" defer></script>
 {% endblock %}

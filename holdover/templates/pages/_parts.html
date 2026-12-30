@@ -38,31 +38,32 @@
 {%- elif event.type == "orders/cancelled" and event.order %}Cancelled order #{{ event.order }}
 {%- elif event.type == "orders/updated" and event.order %}Changed order #{{ event.order }}
 {%- else %}{{ event.type or "An event" }}{{ order }}{% endif %} at {{ when(event.received_at, bare=bare) }}.
-{% if leg.gave_up %}{{ leg.app }} turned it away.
-{%- elif not leg.arrived_at %}{{ leg.app }} still does not know, {{ lasted(leg.received_at, now) }} later.
-{%- else %}Reached {{ leg.app }} {{ lasted(leg.received_at, leg.arrived_at) }} late.{% endif %}
+{% if leg.arrived_at %}Reached {{ leg.app }} {{ lasted(leg.received_at, leg.arrived_at) }} late.
+{%- elif leg.gave_up %}{{ leg.app }} did not accept it.
+{%- else %}{{ leg.app }} still does not know, {{ lasted(leg.received_at, now) }} later.{% endif %}
 {% endmacro %}
 
+{# Labels near the right edge hang to the left, so that none leaves the page. #}
+{% macro _at(share) %}{% if share > 0.62 %}right:{{ "%.2f" % (100 - share * 100) }}%{% else %}left:{{ "%.2f" % (share * 100) }}%{% endif %}{% endmacro %}
 {% macro timeline(lanes) %}
 <figure class="lanes">
-  {% for app, bars in lanes.rows %}
-  {% set hit = app == lanes.outage_in %}
+  {% for row in lanes.rows %}
   <div class="lane">
-    <span class="lane-name">{{ app }}</span>
-    <div class="track" role="img" aria-label="{{ app }}: {{ 'events piled up during the outage' if hit else 'events arrived throughout' }}">
-      {% if hit %}<span class="gap" style="left:{{ '%.2f' % (lanes.down_at * 100) }}%;width:{{ '%.2f' % ((lanes.back_at - lanes.down_at) * 100) }}%"></span>{% endif %}
-      {% for bar in bars %}<i class="{{ bar.kind }}" style="left:{{ '%.2f' % (bar.left * 100) }}%;bottom:{{ '%.0f' % (bar.bottom * 100) }}%;height:{{ '%.0f' % (bar.height * 100) }}%"></i>{% endfor %}
+    <span class="lane-name">{{ row.app }}</span>
+    <div class="track" role="img" aria-label="{{ row.app }}: {{ row.words }}">
+      {% for left, right in row.gaps %}<span class="gap" style="left:{{ '%.2f' % (left * 100) }}%;width:{{ '%.2f' % ((right - left) * 100) }}%"></span>{% endfor %}
+      {% for bar in row.bars %}<i class="{{ bar.kind }}" style="left:{{ '%.2f' % (bar.left * 100) }}%;bottom:{{ '%.0f' % (bar.bottom * 100) }}%;height:{{ '%.0f' % (bar.height * 100) }}%"></i>{% endfor %}
     </div>
   </div>
   {% endfor %}
   <div class="axis" aria-hidden="true">
-    <span style="left:0">{{ when(lanes.start, bare=true) }}</span>
-    <span class="holding" style="left:{{ '%.2f' % (lanes.down_at * 100) }}%">{{ when(lanes.down, bare=true) }} down</span>
-    {% if lanes.back %}<span style="left:{{ '%.2f' % (lanes.back_at * 100) }}%">{{ when(lanes.back, bare=true) }} back</span>{% endif %}
+    {% if not lanes.down or lanes.down_at > 0.2 %}<span style="left:0">{{ when(lanes.start, bare=true) }}</span>{% endif %}
+    {% if lanes.down %}<span class="holding" style="{{ _at(lanes.down_at) }}">{{ when(lanes.down, bare=true) }} down</span>{% else %}<span style="right:0">Now</span>{% endif %}
+    {% if lanes.back and lanes.back_at - lanes.down_at > 0.2 %}<span style="{{ _at(lanes.back_at) }}">{{ when(lanes.back, bare=true) }} back</span>{% endif %}
   </div>
-  {% set kinds = lanes.rows | map(attribute=1) | sum(start=[]) | map(attribute="kind") | list %}
+  {% set kinds = lanes.rows | map(attribute="bars") | sum(start=[]) | map(attribute="kind") | list %}
   <figcaption>
-    {% for kind, words in [("arrived", "Arrived"), ("late", "Arrived late"), ("held", "Held here"), ("gave_up", "Turned away")] if kind in kinds %}
+    {% for kind, words in [("arrived", "Arrived"), ("late", "Arrived late"), ("held", "Held here"), ("gave_up", "Not accepted")] if kind in kinds %}
     <span><i class="key {{ kind }}"></i>{{ words }}</span>
     {% endfor %}
   </figcaption>
@@ -85,29 +86,30 @@
 {% endmacro %}
 
 {# One affected customer. Opens to show why, and every event behind the rating. #}
-{% macro person_row(person, incident, base, now) %}
+{% macro person_row(person, incident, was) %}
 {% set event = incident.events[person.worst.leg.event_id] %}
+{% set key = person.worst.leg.event_id %}
 <li data-level="{{ person.level.value }}">
-  <details>
-    <summary>
+  <details id="person-{{ key }}">
+    <summary id="open-person-{{ key }}">
       {{ level(person.level) }}
-      <span class="person"><strong>{{ event.customer.name }}</strong><span>{{ damage(person.worst, event, now, bare=true) }}</span></span>
+      <span class="person"><strong>{{ event.customer.name }}</strong><span>{{ damage(person.worst, event, incident.now, bare=true) }}{% if was > person.level %} <span class="quiet">Was {{ was.word }}.</span>{% endif %}</span></span>
     </summary>
     <div class="more">
       <p>{{ person.level.word }} because: {{ person.worst.reason }}.</p>
       <ul>{% for rating in person.ratings %}{% set e = incident.events[rating.leg.event_id] %}
-        <li><a href="{{ base }}/events/{{ e.id }}"><code>{{ e.type }}</code></a> <span class="{{ 'needs-you' if rating.leg.gave_up else 'holding' if rating.is_open else 'quiet' }}">{{ "turned away" if rating.leg.gave_up else "held" if rating.is_open else "arrived " ~ lasted(rating.leg.received_at, rating.leg.arrived_at) ~ " late" }}</span></li>{% endfor %}
+        <li><a href="/events/{{ e.id }}"><code>{{ e.type or "no type given" }}</code></a> <span class="{{ 'quiet' if not rating.is_open else 'needs-you' if rating.leg.gave_up else 'holding' }}">{{ "arrived " ~ lasted(rating.leg.received_at, rating.leg.arrived_at) ~ " late" if not rating.is_open else "not accepted" if rating.leg.gave_up else "held" }}</span></li>{% endfor %}
       </ul>
-      <a href="{{ base }}/customers/{{ person.customer }}">Everything about {{ event.customer.name }}</a>
+      <a href="/customers/{{ person.customer | urlencode }}">Everything about {{ event.customer.name }}</a>
     </div>
   </details>
 </li>
 {% endmacro %}
 
-{% macro event_row(event, base, pick=false) %}
+{% macro event_row(event, pick=false) %}
 <li class="event">
   {% if pick %}<label class="pick"><input type="checkbox" name="event" value="{{ event.id }}"><span class="unseen">Select event {{ event.id }}</span></label>{% endif %}
-  <a href="{{ base }}/events/{{ event.id }}" id="event-{{ event.id }}">
+  <a href="/events/{{ event.id }}" id="event-{{ event.id }}">
     <span class="event-what"><strong>{{ event.source }}</strong> <code>{{ (event.type or "no type given") | e | replace(".", ".<wbr>" | safe) | replace("/", "/<wbr>" | safe) }}</code></span>
     <span class="event-who">{% if event.customer %}{{ event.customer.name }}{% if event.order %} <span class="quiet">#{{ event.order }}</span>{% endif %}{% else %}<span class="quiet">No customer</span>{% endif %}</span>
     <span class="event-legs">{% for leg in event.legs %}{{ leg_line(leg, event.received_at) }}{% else %}<span class="quiet">Not sent anywhere</span>{% endfor %}</span>

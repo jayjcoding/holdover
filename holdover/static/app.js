@@ -30,6 +30,8 @@ document.addEventListener("htmx:afterSwap", (event) => {
     if (details) details.open = open;
   }
   wasOpen.clear();
+  // If nobody is left at the chosen level, go back to showing everyone.
+  if (shownLevel) showLevel(document.querySelector(`[data-shows="${shownLevel}"]`) ? shownLevel : "");
 });
 
 // If we lose the server, say so, rather than show old news as if it were current.
@@ -66,21 +68,25 @@ document.addEventListener("click", (event) => {
   if ("closes" in button.dataset) button.closest("dialog").close();
   if (copies) copy(button, copies);
   if (copiesFrom) copy(button, document.getElementById(copiesFrom).textContent);
-  if (shows !== undefined) {
-    for (const other of button.parentElement.children) {
-      other.setAttribute("aria-pressed", String(other === button));
-    }
-    for (const row of document.querySelectorAll("[data-level]")) {
-      row.hidden = shows !== "" && row.dataset.level !== shows;
-    }
-    // Sorted customers are folded away. Open them if that is what was asked for.
-    const settled = document.querySelector(".settled");
-    if (settled) {
-      settled.hidden = !settled.querySelector("[data-level]:not([hidden])");
-      settled.open = shows !== "" && !settled.hidden;
-    }
-  }
+  if (shows !== undefined) showLevel(shows);
 });
+
+let shownLevel = "";
+function showLevel(shows) {
+  shownLevel = shows;
+  for (const chip of document.querySelectorAll("[data-shows]")) {
+    chip.setAttribute("aria-pressed", String(chip.dataset.shows === shows));
+  }
+  for (const row of document.querySelectorAll("[data-level]")) {
+    row.hidden = shows !== "" && row.dataset.level !== shows;
+  }
+  // Sorted customers are folded away. Open them if that is what was asked for.
+  const settled = document.querySelector(".settled");
+  if (settled) {
+    settled.hidden = !settled.querySelector("[data-level]:not([hidden])");
+    settled.open = shows !== "" && !settled.hidden;
+  }
+}
 
 // Choosing events to send again. The dialog sits outside the form, so carry the choices over.
 const picking = document.querySelector(".picking");

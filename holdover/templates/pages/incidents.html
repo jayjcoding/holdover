@@ -3,23 +3,26 @@
 {% block main %}
 <h1 class="page">Incidents</h1>
 {% if incidents %}
-<p class="lede">One entry each time an app stops accepting events, however many events were caught in it.</p>
+<p class="lede">One entry each time an app stopped accepting events, however many events were caught in it.</p>
 <ol class="rows">
   {% for incident in incidents %}
   <li>
-    {% if not incident.short %}<a class="incident-row" href="{{ base }}/incidents/{{ incident.id }}">{% else %}<div class="incident-row">{% endif %}
-      <strong>{{ incident.app }} {{ "was down for " ~ ui.lasted(incident.down_since, incident.back_at) if incident.back_at else "is down" }}</strong>
-      <span class="quiet">{{ ui.when(incident.down_since) }}</span>
-      <span>{{ ui.plural(incident.held, "event", "events") }} held{% if incident.people %}, {{ ui.plural(incident.people | length, "customer", "customers") }} affected{% endif %}</span>
-      {% if not incident.back_at %}<span class="holding">Happening now</span>
-      {% elif incident.open %}<span class="needs-you">{{ incident.open }} need you</span>
+    <a class="incident-row" href="/incidents/{{ incident.id }}">
+      <strong>{{ incident.app }} {{ "was down for " ~ ui.lasted(incident.began_at, incident.back_at) if incident.back_at else "is down" }}</strong>
+      <span class="quiet">{{ ui.when(incident.began_at) }}</span>
+      <span>{{ ui.plural(incident.held, "event", "events") }} held{% if incident.people %}, {{ ui.plural(incident.people, "customer", "customers") }} affected{% endif %}</span>
+      {% if incident.gave_up %}<span class="needs-you">{{ ui.plural(incident.gave_up, "needs", "need") }} you</span>
+      {% elif not incident.back_at %}<span class="holding">Happening now</span>
+      {% elif incident.going %}<span class="holding">{{ "{:,}".format(incident.going) }} still to arrive</span>
+      {% elif incident.cancelled %}<span class="quiet">{{ "{:,}".format(incident.cancelled) }} not sent</span>
       {% else %}<span class="quiet">All arrived</span>{% endif %}
-    {% if not incident.short %}</a>{% else %}</div>{% endif %}
+    </a>
   </li>
   {% endfor %}
 </ol>
+{% if incidents | length >= most %}<p class="quiet">Showing the latest {{ most }}.</p>{% endif %}
 {% else %}
 <p class="lede">None so far. When an app stops accepting events, it will be recorded here with who was affected.</p>
-<div class="buttons"><a class="button" href="{{ base }}/try">Break a sample app to see one</a></div>
+<div class="buttons"><a class="button" href="/try">Break a sample app to see one</a></div>
 {% endif %}
 {% endblock %}

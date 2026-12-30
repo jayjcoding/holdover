@@ -2,23 +2,26 @@
 {% block title %}{{ person.name }} · Holdover{% endblock %}
 {% block main %}
 {% set open = trouble | selectattr("is_open") | list %}
-<p class="crumb"><a href="{{ base }}/events">Events</a></p>
+<p class="crumb"><a href="/events">Events</a></p>
 <h1 class="page">{{ person.name }}</h1>
 <p class="contact"><code>{{ person.email }}</code> <button class="small" data-copies="{{ person.email }}">Copy email</button></p>
 {% if open %}
-<p class="lede">{{ ui.plural(open | length, "event has", "events have") }} not reached one of your apps.</p>
+<p class="lede">{{ ui.plural(open | map(attribute="leg.event_id") | unique | list | length, "event has", "events have") }} not reached one of your apps.</p>
 {% elif trouble %}
 <p class="lede">Everything has arrived, though some of it was late.</p>
 {% else %}
 <p class="lede">Everything about them arrived on time. If something is wrong, it happened inside the app.</p>
 {% endif %}
-{% if trouble %}
+{% macro verdicts(ratings) %}
 <ul class="rows people">
-  {% for rating in trouble %}
-  <li class="verdict">{{ ui.level(rating.level) }}<span class="person"><span>{{ ui.damage(rating, by_id[rating.leg.event_id], now) }}</span><span class="quiet">{{ rating.reason }}.</span></span><a href="{{ base }}/events/{{ rating.leg.event_id }}">Open event</a></li>
+  {% for rating in ratings %}
+  <li class="verdict">{{ ui.level(rating.level) }}<span class="person"><span>{{ ui.damage(rating, by_id[rating.leg.event_id], now) }}</span><span class="quiet">{{ rating.reason }}.</span></span><a href="/events/{{ rating.leg.event_id }}">Open event</a></li>
   {% endfor %}
 </ul>
-{% endif %}
+{% endmacro %}
+{% set late = trouble | rejectattr("is_open") | list %}
+{% if open %}{{ verdicts(open) }}{% endif %}
+{% if late %}<details class="settled" {{ "open" if not open and late | length < 6 }}><summary>{{ ui.plural(late | map(attribute="leg.event_id") | unique | list | length, "event", "events") }} arrived late</summary>{{ verdicts(late) }}</details>{% endif %}
 <h2>{{ "Latest" if theirs | length >= most else "All" }} {{ ui.plural(theirs | length, "event", "events") }}, newest first</h2>
-<ol class="rows">{% for event in theirs %}{{ ui.event_row(event, base) }}{% endfor %}</ol>
+<ol class="rows">{% for event in theirs %}{{ ui.event_row(event) }}{% endfor %}</ol>
 {% endblock %}

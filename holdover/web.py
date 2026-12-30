@@ -7,12 +7,28 @@ from pathlib import Path
 import httpx
 import psycopg
 from fastapi import Depends, FastAPI, Request
-from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse
+from fastapi.responses import (
+    FileResponse,
+    HTMLResponse,
+    JSONResponse,
+    PlainTextResponse,
+    RedirectResponse,
+)
 from fastapi.staticfiles import StaticFiles
 from psycopg_pool import PoolTimeout
 from starlette.exceptions import HTTPException
 
-from . import config, db, receiving, sandbox, screens, setup, workspaces
+from . import (
+    config,
+    db,
+    incident_pages,
+    push,
+    receiving,
+    sandbox,
+    screens,
+    setup,
+    workspaces,
+)
 from .access import COOKIE, COOKIE_AGE_S, same_site, templates
 from .screens import WORKER_SILENT_AFTER_S, worker_silent_for
 from .vault import Vault
@@ -26,6 +42,7 @@ async def lifespan(app: FastAPI):
     settings = config.load()
     app.state.settings = settings
     app.state.vault = Vault(settings.app_secret)
+    app.state.push_key = push.Signer(settings.app_secret).public
     app.state.pool = db.make_pool(settings.database_url, max_size=10)
     await app.state.pool.open()
     app.state.client = httpx.AsyncClient(timeout=30, trust_env=False)
@@ -36,7 +53,7 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
 app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
-for part in (screens, setup, sandbox):
+for part in (screens, incident_pages, setup, sandbox):
     app.include_router(part.router)
 
 
@@ -123,6 +140,38 @@ async def start(request: Request):
     state = request.app.state
     token = await workspaces.create(state.pool, state.vault, state.settings.base_url)
     return RedirectResponse(f"/w/{token}", 303)
+
+
+@app.get("/sw.js")
+async def service_worker():
+    """At the top, not under /static, because a browser lets it act only on paths beside it."""
+    return FileResponse(HERE / "static/sw.js", headers={"cache-control": "no-cache"})
+
+
+@app.get("/manifest.webmanifest")
+async def manifest(request: Request):
+    """What a phone needs to add this to its home screen, which an iPhone asks for before it
+    allows notifications. An app added there may not share the browser's cookies, so it opens
+    with the private link."""
+    token = request.cookies.get(COOKIE)
+    known = token and await workspaces.find(request.app.state.pool, token)
+    icons = [
+        {"src": f"/static/icon-{size}.png", "sizes": f"{size}x{size}", "type": "image/png"}
+        for size in (192, 512)
+    ]
+    return JSONResponse(
+        {
+            "name": "Holdover",
+            "start_url": f"/w/{token}" if known else "/",
+            "scope": "/",
+            "display": "standalone",
+            "background_color": "#f2f5f4",
+            "theme_color": "#f2f5f4",
+            "icons": icons,
+        },
+        media_type="application/manifest+json",
+        headers={"cache-control": "no-store"},
+    )
 
 
 @app.get("/w/{token}")

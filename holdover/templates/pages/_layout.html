@@ -3,21 +3,15 @@
 {% block head %}<link rel="stylesheet" href="/static/pages.css">{% endblock %}
 {% block body %}
 <a class="skip" href="#main">Skip to content</a>
-{% if preview %}
-<nav class="preview" aria-label="Design preview">
-  <span>Design preview, made-up data</span>
-  {% for key, words in preview.items() %}<a href="/{{ key }}{{ path if key != 'empty' else '' }}" {{ 'aria-current=true' if key == preview_state }}>{{ words }}</a>{% endfor %}
-</nav>
-{% endif %}
 <header class="bar">
-  <a class="name" href="{{ base }}/">Holdover</a>
+  <a class="name" href="/">Holdover</a>
   <nav class="places" aria-label="Main">
     {% for href, words in places %}
     {% set here = path.startswith(href) if href else path in ("", "/") %}
-    <a href="{{ base }}{{ href or '/' }}" {{ 'aria-current=page' if here }}>{{ words }}{% if words == "Events" and needs_you %}<b class="count">{{ "{:,}".format(needs_you) }}<span class="unseen"> need you</span></b>{% endif %}</a>
+    <a href="{{ href or '/' }}" {{ 'aria-current=page' if here }}>{{ words }}{% if words == "Events" and needs_you %}<b class="count">{{ "{:,}".format(needs_you) }}<span class="unseen"> need you</span></b>{% endif %}</a>
     {% endfor %}
   </nav>
-  <form class="find" action="{{ base }}/find" role="search">
+  <form class="find" action="/find" role="search">
     <input type="search" name="q" id="find" aria-label="Find a customer, order or event" placeholder="Email, order or event ID" value="{{ filters.q if filters else '' }}" autocomplete="off" enterkeyhint="search">
   </form>
 </header>

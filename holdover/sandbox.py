@@ -54,7 +54,6 @@ async def _apps(pool, workspace_id: int) -> dict:
         )
         rows = await found.fetchall()
     return {
-        "base": "",
         "samples": [row for row in rows if row["mode"]],
         "others": [row["name"] for row in rows if not row["mode"]],
         "modes": {mode: words for mode, (words, _, _) in MODES.items()},
