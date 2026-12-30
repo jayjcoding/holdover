@@ -86,8 +86,11 @@ async def receive(
 
         await conn.execute(
             """
-            INSERT INTO deliveries (event_id, destination_id)
-            SELECT %s, destination_id FROM routes WHERE source_id = %s
+            INSERT INTO deliveries (event_id, destination_id, incident_id)
+            SELECT %s, r.destination_id, i.id
+            FROM routes r
+            LEFT JOIN incidents i ON i.destination_id = r.destination_id AND i.back_at IS NULL
+            WHERE r.source_id = %s
             """,
             (event["id"], source["id"]),
         )

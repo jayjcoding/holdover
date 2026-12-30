@@ -110,7 +110,7 @@ async def events(
         """,
         wanted.values(workspace_id) | {"before": before, "limit": limit},
     )
-    rows = [_event(row) for row in await found.fetchall()]
+    rows = [describe(row) for row in await found.fetchall()]
     legs = await _legs(conn, [row["id"] for row in rows])
     return [row | {"legs": legs.get(row["id"], [])} for row in rows]
 
@@ -171,7 +171,7 @@ async def event(conn: AsyncConnection, workspace_id: int, event_id: int) -> dict
         (name, "Hidden, because it can hold a password" if name.lower() in MASKED else value)
         for name, value in row["headers"]
     ]
-    return _event(row) | {
+    return describe(row) | {
         "legs": await journeys(conn, event_id),
         "headers": headers,
         "sender_id": row["sender_id"],
@@ -237,7 +237,7 @@ def _state(leg: dict) -> str:
     return leg["state"]
 
 
-def _event(row: dict) -> dict:
+def describe(row: dict) -> dict:
     email, name = row["customer_email"], row["customer_name"]
     amount = row["amount_minor"] and row["currency"]
     return {

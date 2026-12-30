@@ -3,6 +3,8 @@
 from psycopg import AsyncConnection
 from psycopg_pool import AsyncConnectionPool
 
+from . import incidents
+
 MOST_APPS = 10  # this is a public demo; each app multiplies what we send
 
 
@@ -116,6 +118,7 @@ async def remove(conn: AsyncConnection, workspace_id: int, app_id: int) -> None:
         return
     await conn.execute("UPDATE destinations SET removed_at = now() WHERE id = %s", (app_id,))
     await conn.execute("DELETE FROM routes WHERE destination_id = %s", (app_id,))
+    await incidents.end(conn, app_id)
     # Dropping the lease means a request still in the air can report success, but not failure.
     await conn.execute(
         """

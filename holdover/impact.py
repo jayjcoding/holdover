@@ -75,13 +75,13 @@ def _judge(leg: Leg, now: datetime) -> tuple[Level, str]:
         return Level.LOW, "No customer is involved"
     if kind == "payment":
         if leg.gave_up:
-            return Level.HIGH, f"They paid, and {leg.app} turned the event away"
+            return Level.HIGH, f"They paid, and {leg.app} did not accept the event"
         if now - leg.received_at > PAYMENT_OVERDUE:
             return Level.HIGH, f"They paid over 15 minutes ago and {leg.app} does not know"
         return Level.MEDIUM, f"They paid in the last 15 minutes and {leg.app} does not know"
     if kind == "money back":
         if leg.gave_up:
-            return Level.HIGH, f"A refund or dispute that {leg.app} turned away"
+            return Level.HIGH, f"A refund or dispute that {leg.app} did not accept"
         return Level.MEDIUM, f"A refund or dispute that {leg.app} does not know about"
     if kind == "change":
         return Level.MEDIUM, f"A change that {leg.app} does not know about"

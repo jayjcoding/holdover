@@ -16,7 +16,7 @@ from psycopg import AsyncConnection
 from psycopg.types.json import Jsonb
 from psycopg_pool import AsyncConnectionPool
 
-from . import health, senders
+from . import health, incidents, senders
 from .health import Health
 from .vault import Unreadable, Vault
 
@@ -435,7 +435,12 @@ async def _update_health(conn: AsyncConnection, job: Job, reply: Reply) -> bool:
                 job.destination_id,
             ),
         )
+    if after.is_down and not before.is_down:
+        await incidents.begin(
+            conn, job.destination_id, after.down_since, reply.outcome, reply.status
+        )
     if before.is_down and not after.is_down:
+        await incidents.end(conn, job.destination_id)
         # Everything held is due now. Equal times leave the oldest event first.
         await conn.execute(
             "UPDATE deliveries SET next_attempt_at = now()"
