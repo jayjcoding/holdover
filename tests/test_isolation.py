@@ -114,6 +114,37 @@ def test_an_event_that_comes_after_the_slow_apps_are_stuck_is_not_kept_waiting(r
     run(body)
 
 
+def test_a_temporary_limit_never_lifts_the_real_one(run):
+    async def body(space):
+        await add_events(space, 9)
+        await space.rows("UPDATE destinations SET max_in_flight = 5, slots_now = 10"
+                         " WHERE workspace_id = %s", space.id)  # fmt: skip
+        assert len(await claim(space)) == 10  # five for each of the two apps
+
+    run(body)
+
+
+def test_saving_settings_does_not_look_like_a_recovery(run):
+    async def body(space):
+        await sign_in(space)
+        app = space.apps["Storefront"]
+        form = {"name": "Storefront", "timeout_s": 10}
+
+        async def slots_now():
+            rows = await space.rows("SELECT slots_now FROM destinations WHERE id = %s", app)
+            return rows[0]["slots_now"]
+
+        await post(space, f"/apps/{app}", slots=5, **form)
+        assert await slots_now() is None
+        await space.rows("UPDATE destinations SET slots_now = 4 WHERE id = %s", app)
+        await post(space, f"/apps/{app}", slots=8, **form)
+        assert await slots_now() == 4  # still easing in
+        await post(space, f"/apps/{app}", slots=3, **form)
+        assert await slots_now() is None  # at its limit, so no longer easing in
+
+    run(body)
+
+
 # Made-up events
 
 
@@ -189,6 +220,29 @@ def test_changing_a_sample_app_does_not_cut_it_off_from_try_it(run, monkeypatch)
         assert len(await space.deliveries("Ledger")) == 2
         await space.client.post(space.address("generic"), content=b"{}")
         assert len(await space.deliveries("Ledger")) == 2  # she unticked every real sender
+
+    run(body)
+
+
+def test_a_sample_app_cannot_be_pointed_at_another_address(run, monkeypatch):
+    monkeypatch.setattr(outbound, "look_up", look_up)
+
+    async def body(space):
+        await sign_in(space)
+        app = space.apps["Ledger"]
+
+        async def address():
+            rows = await space.rows("SELECT name, url FROM destinations WHERE id = %s", app)
+            return rows[0]["name"], rows[0]["url"]
+
+        _, ours = await address()
+        form = {"name": "Mine", "timeout_s": 5, "slots": 2}
+        reply = await post(space, f"/apps/{app}", url="https://shop.example.com/hooks", **form)
+        assert reply.status_code == 422
+        assert "address of a sample app cannot be changed" in reply.text
+        assert await address() == ("Ledger", ours)
+        reply = await post(space, f"/apps/{app}", **form)  # as the page itself sends it
+        assert reply.status_code == 200 and await address() == ("Mine", ours)
 
     run(body)
 

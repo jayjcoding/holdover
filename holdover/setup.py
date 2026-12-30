@@ -155,8 +155,9 @@ async def save_app(
 ):
     async with request.app.state.pool.connection() as conn:
         found = await conn.execute(
-            "SELECT url FROM destinations"
-            " WHERE id = %s AND workspace_id = %s AND removed_at IS NULL",
+            "SELECT d.url, m.destination_id IS NOT NULL AS is_sample"
+            " FROM destinations d LEFT JOIN sample_apps m ON m.destination_id = d.id"
+            " WHERE d.id = %s AND d.workspace_id = %s AND d.removed_at IS NULL",
             (app_id, workspace_id),
         )
         current = await found.fetchone()
@@ -164,7 +165,10 @@ async def save_app(
         raise HTTPException(404, "There is no such app in your workspace.")
     url = url.strip() or current["url"]
     if url != current["url"]:
-        problem = await outbound.problem_with(url, request.app.state.settings.base_url)
+        if current["is_sample"]:  # made-up events go there, so it has to stay ours
+            problem = "The address of a sample app cannot be changed. Add your own app instead."
+        else:
+            problem = await outbound.problem_with(url, request.app.state.settings.base_url)
         if problem:
             typed = {"app": app_id, "words": problem, "name": name, "url": url}
             return await _setup(request, workspace_id, 422, typed)
