@@ -4,7 +4,7 @@ services:
     name: holdover
     runtime: docker
     plan: free
-    region: singapore
+    region: oregon # keep the database in the same region
     healthCheckPath: /alive
     envVars:
       - key: DATABASE_URL

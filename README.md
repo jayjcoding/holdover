@@ -32,7 +32,9 @@ uv run python -m design       # screens still being designed: http://127.0.0.1:8
 
 ## Deploy to Render
 
-1. Create a free Supabase project and copy its session pooler address.
+1. Create a free Supabase project in **West US (Oregon)**, the region `render.yaml` uses, and copy
+   its session pooler address. Keep the two together: with the database in Ireland, accepting an
+   event took over 3 seconds, and Shopify gives up after 5.
 2. In Render, choose **New > Blueprint**, pick this repo, and paste the address as `DATABASE_URL`.
 3. Point an outside uptime checker at `/healthz` every 5 minutes, so the free service stays awake.
 
