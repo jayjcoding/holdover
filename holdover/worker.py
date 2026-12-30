@@ -105,7 +105,7 @@ async def main() -> None:
     settings = config.load()
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
     logging.getLogger("httpx").setLevel(logging.WARNING)  # it logs full URLs
-    pool = db.make_pool(settings.database_url, max_size=5)
+    pool = db.make_pool(settings.database_url, max_size=db.WORKER_CONNECTIONS)
     await pool.open()
     async with outbound.client(settings.base_url, MAX_IN_FLIGHT) as client:
         vault, signer = Vault(settings.app_secret), push.Signer(settings.app_secret)

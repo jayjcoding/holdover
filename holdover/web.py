@@ -47,7 +47,7 @@ async def lifespan(app: FastAPI):
     app.state.settings = settings
     app.state.vault = Vault(settings.app_secret)
     app.state.push_key = push.Signer(settings.app_secret).public
-    app.state.pool = db.make_pool(settings.database_url, max_size=10)
+    app.state.pool = db.make_pool(settings.database_url, max_size=db.WEB_CONNECTIONS)
     await app.state.pool.open()
     app.state.client = httpx.AsyncClient(timeout=30, trust_env=False)
     app.state.limits = Limits()
