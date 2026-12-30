@@ -29,6 +29,7 @@
     <label><input type="checkbox" data-picks-all aria-label="Select all on this page"> <span data-picked-count role="status">Select all</span></label>
     <span class="pick-actions">
       <button type="button" data-opens="send-picked" disabled>Send selected again</button>
+      {% if filters.status == "gave_up" %}<button type="button" data-opens="leave">Leave unsent</button>{% endif %}
       {% if filters.status in ("gave_up", "not_sent") %}<button type="button" class="primary" data-opens="send-matching">Send all {{ "{:,}".format(matching) }} again</button>{% endif %}
     </span>
   </div>
@@ -39,7 +40,14 @@
   {% if not first_page %}<a class="button" href="{{ link() }}">Back to newest</a>{% endif %}
   {% if older %}<a class="button" href="{{ link(before=older) }}">Older</a>{% endif %}
 </nav>
-{% set where = app_name or "apps" %}
+{% if filters.status == "gave_up" %}
+{% call ui.confirm("leave", "Leave events unsent?", "/leave", "Leave unsent") %}
+{{ scope() }}<input type="hidden" name="up_to" value="{{ counts.newest }}">
+<p>They stop counting as needing you. You can still find and send them until they are deleted.</p>
+<label class="option"><input type="radio" name="matching" value="false" data-picked-only disabled required> <span>The ones I selected</span></label>
+<label class="option"><input type="radio" name="matching" value="true"> <span>All {{ "{:,}".format(matching) }} listed here</span></label>
+{% endcall %}
+{% endif %}
 {% for id, title in [("send-picked", "Send the selected events again?"), ("send-matching", "Send " ~ ui.plural(matching, "event", "events") ~ " again?")] %}
 {% call ui.confirm(id, title, "/recover", "Send again", once) %}
 {{ scope() }}

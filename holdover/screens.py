@@ -7,13 +7,14 @@ from uuid import UUID, uuid4
 from fastapi import APIRouter, Depends, Form, HTTPException, Request, Response
 from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse
 
-from . import alerts, apps, history, incidents, recovery, timeline
+from . import alerts, apps, cleaning, gaps, history, incidents, recovery, timeline
 from .access import Workspace, page, same_site, templates
 from .history import Filter
 
 router = APIRouter()
 WORKER_SILENT_AFTER_S = 30
 MOST_FOR_ONE_CUSTOMER = 200
+NO_EVENT = "There is no event with this ID here. Old events are deleted, as Setup explains."
 
 
 async def worker_silent_for(pool) -> float | None:
@@ -34,6 +35,7 @@ async def now_context(pool, workspace_id: int) -> dict:
         found = await conn.execute(
             """
             SELECT d.id, d.name, d.down_since, d.paused_at, d.slots_now,
+                   d.limited_until > now() AS limited,
                    (SELECT i.id FROM incidents i
                     WHERE i.destination_id = d.id AND i.back_at IS NULL) AS incident_id,
                    greatest(0, ceil(extract(epoch FROM d.next_check_at - now())))::int
@@ -66,6 +68,11 @@ async def now_context(pool, workspace_id: int) -> dict:
         )
         refusing = await found.fetchall()
         channels = (await alerts.overview(conn, workspace_id))["channels"]
+        found = await conn.execute(
+            "SELECT full_since FROM workspaces WHERE id = %s", (workspace_id,)
+        )
+        full = (await found.fetchone())["full_since"] is not None
+        away = await gaps.recent(conn, workspace_id)
     silent_s = await worker_silent_for(pool)
     return {
         "apps": rows,
@@ -75,6 +82,9 @@ async def now_context(pool, workspace_id: int) -> dict:
         "lanes": lanes,
         "refusing": refusing,
         "channels": channels,
+        "full": full,
+        "away": away,
+        "most_sent": cleaning.MOST_SENT_A_DAY,
         "worker_silent": silent_s is None or silent_s > WORKER_SILENT_AFTER_S,
     }
 
@@ -188,7 +198,7 @@ async def find(request: Request, workspace_id: Workspace, q: str = ""):
 async def _event_or_404(conn, workspace_id: int, event_id: int) -> dict:
     found = await history.event(conn, workspace_id, event_id)
     if found is None:
-        raise HTTPException(404, "There is no event with this ID in your workspace.")
+        raise HTTPException(404, NO_EVENT)
     return found
 
 
@@ -221,14 +231,13 @@ async def exact_body(request: Request, workspace_id: Workspace, event_id: int):
         )
         row = await found.fetchone()
     if row is None:
-        raise HTTPException(404, "There is no event with this ID in your workspace.")
+        raise HTTPException(404, NO_EVENT)
     # Always a download. A body is a stranger's data and must never run as a page of ours.
     return Response(
         bytes(row["body"]),
         media_type="application/octet-stream",
         headers={
             "content-disposition": f'attachment; filename="event-{event_id}.txt"',
-            "x-content-type-options": "nosniff",
         },
     )
 
@@ -303,6 +312,29 @@ async def send_again(
     if from_event and len(chosen) == 1:
         return RedirectResponse(f"/events/{chosen[0]}?recovery={number}", 303)
     return RedirectResponse("/events?" + _query(wanted, recovery=number), 303)
+
+
+@router.post("/leave", dependencies=[Depends(same_site)])
+async def leave_unsent(
+    request: Request,
+    workspace_id: Workspace,
+    event: Annotated[list[int] | None, Form()] = None,
+    matching: Annotated[bool, Form()] = False,
+    up_to: Annotated[int, Form()] = 0,
+    q: Annotated[str, Form()] = "",
+    status: Annotated[str, Form()] = "",
+    app: Annotated[str, Form()] = "",
+    source: Annotated[str, Form()] = "",
+    from_event: Annotated[bool, Form()] = False,
+):
+    """She has looked, and does not want them sent."""
+    wanted = _filter(q, status, app, source)
+    async with request.app.state.pool.connection() as conn:
+        chosen = await history.ids(conn, workspace_id, wanted, up_to) if matching else event or []
+        await recovery.leave(conn, workspace_id, chosen, wanted.app)
+    if from_event and len(chosen) == 1:
+        return RedirectResponse(f"/events/{chosen[0]}?done=left", 303)
+    return RedirectResponse("/events?" + _query(wanted, done="left"), 303)
 
 
 @router.get("/recoveries/{recovery_id}", response_class=HTMLResponse)

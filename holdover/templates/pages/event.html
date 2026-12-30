@@ -20,6 +20,12 @@
 <input type="hidden" name="event" value="{{ event.id }}"><input type="hidden" name="app" value="{{ leg.app_id }}"><input type="hidden" name="from_event" value="true"><input type="hidden" name="to" value="every">
 <p>{% if leg.arrived_at %}{{ leg.app }} has already accepted it and will get it a second time, with the same <code>Holdover-Event-Id</code>.{% else %}If {{ leg.app }} turns it away again, it stays safe here.{% endif %}</p>
 {% endcall %}
+{% if leg.state == "gave_up" %}
+{% call ui.confirm("leave-" ~ leg.id, "Leave this event unsent?", "/leave", "Leave unsent") %}
+<input type="hidden" name="event" value="{{ event.id }}"><input type="hidden" name="app" value="{{ leg.app_id }}"><input type="hidden" name="from_event" value="true">
+<p>It stops counting as needing you. You can still send it to {{ leg.app }} until it is deleted.</p>
+{% endcall %}
+{% endif %}
 {% else %}
 <div class="buttons"><button data-opens="send-first">Send to connected apps</button></div>
 {% call ui.confirm("send-first", "Send this event to the apps connected now?", "/recover", "Send", once) %}

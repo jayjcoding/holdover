@@ -85,6 +85,21 @@ async def send_again(
     return recovery["id"]
 
 
+async def leave(
+    conn: AsyncConnection, workspace_id: int, event_ids: list[int], app_id: int | None = None
+) -> None:
+    """Stop counting events that gave up as needing a person. They can still be sent later."""
+    await conn.execute(
+        """
+        UPDATE deliveries v SET state = 'cancelled'
+        FROM events e, destinations d
+        WHERE e.id = v.event_id AND d.id = v.destination_id AND v.state = 'gave_up'
+          AND e.workspace_id = %s AND e.id = ANY(%s) AND (%s::bigint IS NULL OR d.id = %s)
+        """,
+        (workspace_id, event_ids, app_id, app_id),
+    )
+
+
 async def stop(conn: AsyncConnection, workspace_id: int, recovery_id: int) -> None:
     """Take back whatever has not gone out yet, leaving each event as it was before."""
     await conn.execute(

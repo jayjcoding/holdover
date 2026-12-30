@@ -39,7 +39,7 @@
     {% elif leg.state == "held" %}<p>Not tried yet. {{ leg.app }} was already {{ "paused" if leg.paused_at else "down" }} when this arrived.</p>{% endif %}
     {% if leg.state == "held" %}<p class="holding">Goes out by itself when {{ leg.app ~ " is resumed" if leg.paused_at else leg.app ~ " is back" }}.</p>
     {% elif leg.state == "waiting" and leg.attempts_made %}<p class="holding">Next try at {{ ui.when(leg.next_attempt_at, true) }}.</p>
-    {% elif leg.state == "gave_up" %}<p class="needs-you">We stopped trying. It is safe here until you send it again.</p>{% endif %}
+    {% elif leg.state == "gave_up" %}<p class="needs-you">We stopped trying. It is safe here until you send it again.</p><button class="small" id="leave-open-{{ leg.id }}" data-opens="leave-{{ leg.id }}">Leave it unsent</button>{% endif %}
   </section>
   {% else %}
   <p>It has not been sent anywhere, because no app was connected to this sender when it arrived.</p>

@@ -95,6 +95,7 @@ if (picking) {
   const all = picking.querySelector("[data-picks-all]");
   const again = picking.querySelector("[data-opens=send-picked]");
   const dialog = document.querySelector("#send-picked form");
+  const leave = document.querySelector("#leave form");
   picking.addEventListener("change", (event) => {
     if (event.target === all) boxes.forEach((box) => (box.checked = all.checked));
     const picked = boxes.filter((box) => box.checked);
@@ -105,9 +106,16 @@ if (picking) {
       picked.length ? `${picked.length} selected` : "Select all";
     dialog.querySelector("h2").textContent =
       picked.length === 1 ? "Send this event again?" : `Send these ${picked.length} events again?`;
-    dialog.querySelectorAll("input[name=event]").forEach((old) => old.remove());
-    for (const { value } of picked) {
-      dialog.append(Object.assign(document.createElement("input"), { type: "hidden", name: "event", value }));
+    for (const form of [dialog, leave].filter(Boolean)) {
+      form.querySelectorAll("input[name=event]").forEach((old) => old.remove());
+      for (const { value } of picked) {
+        form.append(Object.assign(document.createElement("input"), { type: "hidden", name: "event", value }));
+      }
+    }
+    const onlyPicked = leave?.querySelector("[data-picked-only]");
+    if (onlyPicked) {
+      onlyPicked.disabled = !picked.length;
+      onlyPicked.checked = picked.length > 0;
     }
   });
 }

@@ -5,7 +5,7 @@
 {% endmacro %}
 {% block main %}
 <h1 class="page">Setup</h1>
-<nav class="chips" aria-label="On this page"><a class="chip" href="#senders">Senders</a><a class="chip" href="#your-apps">Apps</a><a class="chip" href="#alerts">Alerts</a><a class="chip" href="#access">Access</a></nav>
+<nav class="chips" aria-label="On this page"><a class="chip" href="#senders">Senders</a><a class="chip" href="#your-apps">Apps</a><a class="chip" href="#alerts">Alerts</a><a class="chip" href="#access">Access</a><a class="chip" href="#keeping">What we keep</a></nav>
 
 <section id="senders">
   <h2>Senders</h2>
@@ -17,7 +17,9 @@
       <strong>{{ source.name }}</strong>
       <span class="address"><input readonly aria-label="Address for {{ source.name }}" value="{{ address }}"><button class="small" data-copies="{{ address }}">Copy</button></span>
       <span class="quiet">{% if where_to_paste[source.kind] %}In {{ source.name }}: {{ where_to_paste[source.kind] }}{% else %}Not signed, so anyone with the address can send{% endif %}</span>
-      {% if source.refused %}<p class="needs-you wide">{{ ui.plural(source.refused, "request was", "requests were") }} refused, the last at {{ ui.when(source.last_refused_at) }}. {{ "Save the signing secret below to accept them." if source.secret_is_ours else "The signature did not match, so check the secret below." }}</p>{% endif %}
+      {% if source.refused %}<p class="needs-you wide">{{ ui.plural(source.refused, "request was", "requests were") }} refused, the last at {{ ui.when(source.last_refused_at) }}. {{ "We do not have its signing secret yet." if source.secret_is_ours else "The signature did not match, so check the secret below." }} {% if source.aside %}We kept {{ "it" if source.aside == 1 and source.refused == 1 else "the first " ~ source.aside if source.aside < source.refused else "them" }} aside, and will let in whatever the right secret matches.{% endif %}</p>
+      {% elif source.aside %}<p class="wide">{{ ui.plural(source.aside, "refused request does", "refused requests do") }} not match this secret either.</p>{% endif %}
+      {% for back in turned_back if back.source_id == source.id %}<p class="needs-you wide">{{ ui.plural(back.times, "request was", "requests were") }} not stored, the last at {{ ui.when(back.last_at) }}: {{ {"too_big": "over " ~ most_body_mb ~ " MB", "too_fast": "too many at once", "full": "no room left"}[back.reason] }}. We asked the sender to send {{ "it" if back.times == 1 else "them" }} again{{ ", but this size will never fit" if back.reason == "too_big" }}.</p>{% endfor %}
       {% if source.signed %}
       <details {{ "open" if source.refused }}><summary>{{ "Signing secret: not saved yet" if source.secret_is_ours else "Signing secret: saved" }}</summary>
         <form method="post" action="/sources/{{ source.id }}/secret">
@@ -25,6 +27,7 @@
           {% if source.secret_is_ours %}<p class="quiet">Until then, only made-up events from Try it are accepted here.</p>{% endif %}
           <button>Save secret</button>
         </form>
+        {% if source.aside %}<form method="post" action="/sources/{{ source.id }}/discard"><button class="small">Discard {{ ui.plural(source.aside, "refused request", "refused requests") }}</button></form>{% endif %}
       </details>
       {% endif %}
     </li>
@@ -114,6 +117,21 @@
   <h2>Access</h2>
   <p class="intro">Open this private link on your phone to see the same workspace. Anyone who has it can see and change everything here. Keep it somewhere safe, because it is the only way back in.</p>
   <span class="address"><input readonly aria-label="Private link" value="{{ workspace_link }}"><button class="small" data-copies="{{ workspace_link }}">Copy</button></span>
+  <div class="buttons"><button data-opens="new-link">Make a new link</button><button data-opens="sign-out">Sign out here</button></div>
+  {% call ui.confirm("new-link", "Replace your private link?", "/access/new-link", "Replace it") %}<p>Do this if somebody has the link who should not. The old link stops working at once, on every device, and you will need the new one to get back in.</p>{% endcall %}
+  {% call ui.confirm("sign-out", "Sign out of this browser?", "/access/sign-out", "Sign out") %}<p><strong>Save the private link first.</strong> Without it nobody can open this workspace again, and we cannot look it up for you.</p>{% endcall %}
+</section>
+
+<section id="keeping">
+  <h2>What we keep</h2>
+  <p class="intro">Events that arrived everywhere are deleted after {{ allowed.keep.days }} days. Any that did not are kept for {{ cleaning.KEEP_STUCK.days }}. This is a free demo server, so there are limits too.</p>
+  <dl class="facts">
+    <div><dt>Events stored</dt><dd>{{ "{:,}".format(used.events) }} of {{ "{:,}".format(cleaning.MOST_EVENTS) }}</dd></div>
+    <div><dt>Space used</dt><dd>{{ "%.1f" | format((used.bytes or 0) / 1048576) }} of {{ allowed.most_bytes // 1048576 }} MB</dd></div>
+    <div><dt>Largest event</dt><dd>{{ most_body_mb }} MB</dd></div>
+    <div><dt>Requests to your own apps</dt><dd>{{ "{:,}".format(cleaning.MOST_SENT_A_DAY) }} a day</dd></div>
+  </dl>
+  <p class="quiet">When you reach a storage limit, the oldest events that have arrived go first. An event that is waiting or needs you is never deleted to make room.</p>
 </section>
 <script src="/static/alerts.js" defer></script>
 {% endblock %}

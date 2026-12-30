@@ -62,8 +62,11 @@
 <p class="lede">{{ ui.plural(counts.total, "event", "events") }} received, all accepted by every app.</p>
 {% endif %}
 {% endif %}
-{% for source in refusing %}<p class="notice alarm"><strong class="needs-you">{{ ui.plural(source.refused, "request", "requests") }} from {{ source.name }} {{ "was" if source.refused == 1 else "were" }} refused</strong> and not stored, because the signature did not match. <a id="fix-{{ loop.index }}" href="/setup#senders">Fix it in Setup</a></p>{% endfor %}
+{% if full %}<p class="notice alarm"><strong class="needs-you">Storage is full, so new events are being refused.</strong> Everything stored is waiting or needs you, and we do not delete those. <a id="make-room" href="/events?status=gave_up">Send them, or leave them, to make room</a></p>{% endif %}
+{% for source in refusing %}<p class="notice alarm"><strong class="needs-you">{{ ui.plural(source.refused, "request", "requests") }} from {{ source.name }} {{ "was" if source.refused == 1 else "were" }} refused</strong> because the signature did not match. Save the right secret to let them in. <a id="fix-{{ loop.index }}" href="/setup#senders">Fix it in Setup</a></p>{% endfor %}
 {% for channel in channels if channel.problem %}<p class="notice alarm"><strong class="needs-you">Alerts are not reaching {{ channel.name }}.</strong> {{ channel.problem }}. <a id="channel-{{ channel.id }}" href="/setup#alerts">Look in Setup</a></p>{% endfor %}
+{% for app in apps if app.limited and app.waiting %}<p class="notice"><strong>{{ app.name }} has had its {{ "{:,}".format(most_sent) }} requests for today.</strong> This free server limits what it sends to other servers. Its events are held, and go out as the limit lifts.</p>{% endfor %}
+{% for gap in away %}<p class="notice"><strong>Holdover itself was off from {{ ui.when(gap.began_at) }} to {{ ui.when(gap.ended_at) }}.</strong> Stripe and Shopify send again by themselves what we missed. GitHub does not, so check Recent Deliveries on its webhook page and redeliver any that failed.</p>{% endfor %}
 {% if lanes %}{{ ui.timeline(lanes) }}{% endif %}
 
 {% if apps %}
@@ -73,7 +76,7 @@
     {% for app in apps %}
     <li class="app-row">
       <strong>{{ app.name }}</strong>
-      <span class="{{ 'holding' if app.down_since or app.paused_at }}">{% if app.paused_at %}Paused since {{ ui.when(app.paused_at) }}{% elif app.down_since %}{% if app.incident_id %}<a id="incident-{{ app.id }}" href="/incidents/{{ app.incident_id }}">Down since {{ ui.when(app.down_since) }}</a>{% else %}Down since {{ ui.when(app.down_since) }}{% endif %}{% elif app.delivered %}Accepting events{% else %}Waiting for its first event{% endif %}</span>
+      <span class="{{ 'holding' if app.down_since or app.paused_at }}">{% if app.paused_at %}Paused since {{ ui.when(app.paused_at) }}{% elif app.down_since %}{% if app.incident_id %}<a id="incident-{{ app.id }}" href="/incidents/{{ app.incident_id }}">Down since {{ ui.when(app.down_since) }}</a>{% else %}Down since {{ ui.when(app.down_since) }}{% endif %}{% elif app.gave_up and not app.delivered %}Has not accepted an event yet{% elif app.delivered %}Accepting events{% else %}Waiting for its first event{% endif %}</span>
       <span class="tallies">
         {% if app.gave_up %}<a class="needs-you" id="stuck-{{ app.id }}" href="/events?status=gave_up&amp;app={{ app.id }}">{{ "{:,}".format(app.gave_up) }} need you</a>{% endif %}
         {% if app.waiting %}<a class="{{ 'holding' if app.down_since or app.paused_at or app.retrying }}" id="waiting-{{ app.id }}" href="/events?status=waiting&amp;app={{ app.id }}">{{ "{:,}".format(app.waiting) }} {{ "held" if app.down_since or app.paused_at else "waiting" }}</a>{% endif %}

@@ -178,9 +178,11 @@ def test_a_wrong_secret_is_noticed_and_saving_the_right_one_fixes_it(run):
         assert "1 request was refused" in await get(space, "/setup")
         source = space.sources["stripe"]["id"]
         reply = await post(space, f"/sources/{source}/secret", secret=" whsec_real ")
-        assert "Secret saved" in reply.text and "refused" not in reply.text
-        assert "whsec_real" not in reply.text
-        assert (await send()).status_code == 200
+        assert "1 refused event matches it and is now in Events" in reply.text
+        assert "1 request was refused" not in reply.text and "whsec_real" not in reply.text
+        again = await send()  # the sender tries again, as it was told to
+        assert again.status_code == 200 and again.json()["duplicate"] is True
+        assert len(await space.deliveries("Storefront")) == 1
 
     run(body)
 

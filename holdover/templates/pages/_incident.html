@@ -24,6 +24,8 @@
 </div>
 {% elif going %}
 <p class="lede">It is back. Sending what it missed, oldest first: {{ "{:,}".format(incident.arrived) }} of {{ "{:,}".format(held) }} have arrived.</p>
+{% elif incident.cancelled %}
+<p class="lede">It is back and has {{ "{:,}".format(incident.arrived) }} of the {{ ui.plural(held, "event", "events") }} it missed. You left the other {{ "{:,}".format(incident.cancelled) }} unsent.</p>
 {% elif held == 1 %}
 <p class="lede">It is back, and the event it missed has arrived. There is nothing to do.</p>
 {% else %}

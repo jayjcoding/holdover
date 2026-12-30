@@ -5,8 +5,8 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 
-from . import alerts, apps, outbound, push
-from .access import COOKIE, Workspace, page, same_site
+from . import alerts, apps, cleaning, limits, outbound, push, receiving, workspaces
+from .access import COOKIE, Workspace, let_in, page, same_site
 
 router = APIRouter()
 WHERE_TO_PASTE = {
@@ -31,13 +31,22 @@ async def _setup(
     async with request.app.state.pool.connection() as conn:
         found = await conn.execute(
             """
-            SELECT id, kind, name, url_key, secret IS NOT NULL AS signed, secret_is_ours,
-                   refused, last_refused_at
-            FROM sources WHERE workspace_id = %s ORDER BY id
+            SELECT s.id, s.kind, s.name, s.url_key, s.secret IS NOT NULL AS signed,
+                   s.secret_is_ours, s.refused, s.last_refused_at,
+                   (SELECT count(*) FROM refused_requests r WHERE r.source_id = s.id) AS aside
+            FROM sources s WHERE s.workspace_id = %s ORDER BY s.id
             """,
             (workspace_id,),
         )
         sources = await found.fetchall()
+        found = await conn.execute(
+            """
+            SELECT t.* FROM turned_back t JOIN sources s ON s.id = t.source_id
+            WHERE s.workspace_id = %s ORDER BY t.reason
+            """,
+            (workspace_id,),
+        )
+        turned_back = await found.fetchall()
         found = await conn.execute(
             """
             SELECT d.id, d.name, d.url, d.timeout_s, d.max_in_flight, d.down_since, d.paused_at,
@@ -52,6 +61,8 @@ async def _setup(
         )
         rows = await found.fetchall()
         told = await alerts.overview(conn, workspace_id)
+        used = await cleaning.used(conn, workspace_id)
+        allowed = await cleaning.allowance(conn)
     base_url = request.app.state.settings.base_url
     return await page(
         request,
@@ -59,6 +70,7 @@ async def _setup(
         "setup",
         status,
         sources=sources,
+        turned_back=turned_back,
         apps=rows,
         most_apps=apps.MOST_APPS,
         base_url=base_url,
@@ -67,6 +79,10 @@ async def _setup(
         workspace_link=f"{base_url}/w/{request.cookies[COOKIE]}",
         problem=problem or {},
         push_key=request.app.state.push_key,
+        used=used,
+        allowed=allowed,
+        cleaning=cleaning,
+        most_body_mb=limits.MOST_BODY_BYTES // 1024**2,
         **told,
     )
 
@@ -88,16 +104,26 @@ async def save_secret(
     secret: Annotated[str, Form(min_length=1, max_length=500)],
 ):
     async with request.app.state.pool.connection() as conn:
+        found = await receiving.change_secret(
+            conn, request.app.state.vault, workspace_id, source_id, secret.strip()
+        )
+    return _done(f"secret&found={found}" if found else "secret", "senders")
+
+
+@router.post("/sources/{source_id}/discard", dependencies=[Depends(same_site)])
+async def discard_refused(request: Request, workspace_id: Workspace, source_id: int):
+    async with request.app.state.pool.connection() as conn:
         await conn.execute(
             """
-            UPDATE sources
-            SET secret = %s, secret_is_ours = false, refused = 0, last_refused_at = NULL,
-                told_refused_at = NULL
-            WHERE id = %s AND workspace_id = %s AND kind <> 'generic'
+            WITH mine AS (
+                UPDATE sources SET refused = 0, last_refused_at = NULL, told_refused_at = NULL
+                WHERE id = %s AND workspace_id = %s RETURNING id
+            )
+            DELETE FROM refused_requests r USING mine WHERE r.source_id = mine.id
             """,
-            (request.app.state.vault.lock(secret.strip()), source_id, workspace_id),
+            (source_id, workspace_id),
         )
-    return _done("secret", "senders")
+    return _done("discarded", "senders")
 
 
 @router.post("/apps", dependencies=[Depends(same_site)])
@@ -205,8 +231,14 @@ async def alert_webhook(request: Request, workspace_id: Workspace, url: Url):
     return await _add_channel(request, workspace_id, "webhook", name, {"url": url})
 
 
+def _not_too_many(request: Request, workspace_id: int) -> None:
+    if not request.app.state.limits.alerts.allow(str(workspace_id)):
+        raise HTTPException(429, "That is a lot of test alerts. Try again in a minute.")
+
+
 async def _add_channel(request: Request, workspace_id: int, kind: str, name: str, address: dict):
     state = request.app.state
+    _not_too_many(request, workspace_id)
     async with state.pool.connection() as conn:
         added = await alerts.add_channel(conn, state.vault, workspace_id, kind, name, address)
     if not added:
@@ -219,6 +251,7 @@ async def _add_channel(request: Request, workspace_id: int, kind: str, name: str
 
 @router.post("/alerts/{channel_id}/test", dependencies=[Depends(same_site)])
 async def alert_test(request: Request, workspace_id: Workspace, channel_id: int):
+    _not_too_many(request, workspace_id)
     async with request.app.state.pool.connection() as conn:
         await alerts.test_channel(conn, workspace_id, channel_id)
     return _done("alert-test", "alerts")
@@ -229,3 +262,21 @@ async def alert_remove(request: Request, workspace_id: Workspace, channel_id: in
     async with request.app.state.pool.connection() as conn:
         await alerts.remove_channel(conn, workspace_id, channel_id)
     return _done("alert-off", "alerts")
+
+
+# Access
+
+
+@router.post("/access/new-link", dependencies=[Depends(same_site)])
+async def new_link(request: Request, workspace_id: Workspace):
+    token = await workspaces.replace_token(request.app.state.pool, workspace_id)
+    response = _done("new-link", "access")
+    let_in(request, response, token)
+    return response
+
+
+@router.post("/access/sign-out", dependencies=[Depends(same_site)])
+async def sign_out(request: Request, workspace_id: Workspace):
+    response = RedirectResponse("/", 303)
+    response.delete_cookie(COOKIE)
+    return response
