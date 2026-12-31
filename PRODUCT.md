@@ -21,16 +21,9 @@ Most write a handler with a queue behind it, plus a script that asks Stripe what
 until the handler itself is down, and every new sender needs another script.
 
 Hookdeck, Svix and Convoy sit in between, as Holdover does. From their public docs, they handle
-retries and replays well. Where I disagree is what they are organised around: requests, connections
-and endpoints. After an outage, that gives you a long list of failed rows. Riya thinks in outages and
-customers. So Holdover shows **one incident, with the people it hurt, worst first**.
-
-Two smaller differences:
-
-- **Late events still pass her own checks.** Stripe's libraries reject a signature older than five
-  minutes, so an event held for twenty would be refused by her own code. Holdover signs it afresh.
-- **An app that is down is left alone.** We hold its events and test it with one at a time, then
-  release the rest gradually, so its own backlog does not knock it over again.
+retries and replays well, but they are organised around requests, connections and endpoints. After an
+outage, that is a long list of failed rows. Riya thinks in outages and customers, so Holdover shows
+**one incident, with the people it hurt, worst first**.
 
 ## What I added
 
@@ -38,10 +31,9 @@ Two smaller differences:
 customers are affected, and how to get the events back. The list of requirements covers the first and
 the last. I built the one in the middle.
 
-Each incident lists its customers with a rating and the reason for it. *High* means they paid, and an
-app still does not know after 15 minutes. The rules are fixed and written on the page, so she can
-disagree with them. Searching for a customer's email shows everything about that person, for when they
-write in.
+Each incident lists its customers as High, Medium or Low, with the reason. The rules are fixed and
+written on the page, so she can disagree with them. Searching for a customer's email shows everything
+about that person, for when they write in.
 
 **Ideas I rejected**
 
@@ -59,11 +51,9 @@ Calm, because she may be reading it at 3 a.m. **Healthy is plain ink.** Colour a
 something is waiting (ochre) or needs her (red), always with words. If there is colour on the page,
 look there. Each app is drawn as a line, so you can see one break while the other carries on.
 
-The AI's first version put everything on one page: the status, the sample apps and a table of events.
-It worked, but it treated them all as equally important. I asked for every feature to be easy to find
-and for usability to win over beauty. That became five places, one sentence at the top of the first
-page, and one main button. I also asked for the damage to be rated for each customer, because a
-flat list of names does not tell you whom to call first.
+The AI's first version put the status, the sample apps and a table of events on one page, all equally
+important. I asked for everything to be easy to find, and for usability to win over beauty. That became
+five places, one sentence at the top of the first page, and one main button.
 
 ## What next
 

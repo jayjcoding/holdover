@@ -19,7 +19,7 @@ flowchart TD
   H -->|"a check gets through"| K
 ```
 
-Python, FastAPI, Postgres and plain SQL. **Postgres is also the queue**, so an event and its
+**Postgres is also the queue**, so an event and its
 deliveries are saved together. With a separate queue, a crash between the two could lose an event.
 Web and worker are separate processes in one container: if the worker dies, receiving carries on.
 
@@ -63,14 +63,9 @@ two identical bodies can be two real events.
   can have 10 apps, so its slow ones can never use up the slot a healthy one needs.
 - A request is cut off after 10 seconds. An app that keeps timing out is marked down and then gets
   one request at a time.
-- An app that says no to one event (400, 409, 413, 415 or 422) is up. That event stops after 3 tries, and
-  the rest carry on.
 
 The weak spot: workspaces share those slots, so 16 or more slow apps across several of them could still
 hold up everyone for a few seconds, until they are marked down.
-
-Made-up events from **Try it** have senders of their own, which feed only the sample apps. A real app
-can never get one, even if everything is sent again.
 
 ## What breaks first at 100 times the traffic
 

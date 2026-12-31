@@ -55,8 +55,8 @@ sending twice.
 
 1. Create a free Supabase project in **West US (Oregon)**, the region `render.yaml` uses, and copy
    its session pooler address. That plan allows 15 connections, and Holdover uses up to 7, because two
-   versions run side by side during a deploy. Keep app and database together: with the database in Ireland, accepting an
-   event took over 3 seconds, and Shopify gives up after 5.
+   versions run side by side during a deploy. Keep app and database together: with the database in
+   Ireland, accepting an event took over 3 seconds, and Shopify gives up after 5.
 2. In Render, choose **New > Blueprint**, pick this repo, and paste the address as `DATABASE_URL`.
 3. Point an outside uptime checker at `/healthz` every 5 minutes, so the free service stays awake.
 

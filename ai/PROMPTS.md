@@ -18,6 +18,19 @@ ratings, each with its reason, and it now decides what comes first on the incide
 
 ## A time the AI was wrong
 
+> Yes because the deployment failed
+
+I pasted Render's log under that line: `max clients reached in session mode - max clients are limited to
+pool_size: 15`. All 300 tests had passed and the image built, so the AI could not see why the new version
+never appeared. It had let one copy of the app take all 15 database connections, but during a deploy the
+old and new copies run together. It repeated the failure on my machine with the same limit, cut each copy
+to 7, and added a test for it.
+
+The upgrade in that same deploy had a second mistake: it gave apps a temporary limit above their own. A
+review caught it, not the tests. So now an upgrade is tested on a database from before it.
+
+Two earlier ones. This is me correcting where the app runs:
+
 > Region on render is Oregon (US West) as was a webservice
 
 The AI's setup notes assumed the app ran in Singapore. The database was in Ireland. All its tests passed
@@ -25,13 +38,13 @@ on my machine, but the check on the live site took 3.3 seconds to accept one eve
 after 5. The AI traced it to the distance to the database but still had the app in the wrong place, and
 I corrected it. With both in Oregon it takes about 0.4 seconds.
 
-Another one, which I caught:
+And this is me finding the repo in the wrong place:
 
 > firstly change everything all git commits, they are in jayjashnani. They were supposed to be in
 > jayjcoding
 
-It had created the repo under whichever GitHub account was signed in, without asking me. It moved the
-repo with its history intact, and saved a note so that later sessions use the right account.
+It had used whichever GitHub account was signed in, without asking me. It moved the repo with its
+history intact, and saved a note so that later sessions use the right account.
 
 ## A prompt that failed, and how I rewrote it
 
