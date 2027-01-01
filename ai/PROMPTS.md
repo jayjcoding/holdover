@@ -2,7 +2,8 @@
 
 **Tools:** Claude Code with Claude Opus 5.6, at high effort. It wrote the code, the tests and the first
 drafts of the documents. I made the decisions below. It also used web search for the senders' rules, a
-real browser (Playwright) to walk through each screen, and graphify, a map of the code.
+real browser (Playwright) to walk through each screen, and graphify, a map of the code. And then I also
+used GPT Astra 6.3 via Codex to go through the code and spot bugs to be fixed by Opus 5.6.
 
 **How we split it:** a written plan before any code, then seven steps. Each ended with tests, a push, and
 a list of what I had to decide or check. Prompts are pasted as I typed them, typos included.
@@ -27,7 +28,7 @@ old and new copies run together. It repeated the failure on my machine with the 
 to 7, and added a test for it.
 
 The upgrade in that same deploy had a second mistake: it gave apps a temporary limit above their own. A
-review caught it, not the tests. So now an upgrade is tested on a database from before it.
+Codex review caught it, not the tests. So now an upgrade is tested on a database from before it.
 
 Two earlier ones. This is me correcting where the app runs:
 
@@ -40,7 +41,7 @@ I corrected it. With both in Oregon it takes about 0.4 seconds.
 
 And this is me finding the repo in the wrong place:
 
-> firstly change everything all git commits, they are in jayjashnani. They were supposed to be in
+> firstly change everything all git commits, […] They were supposed to be in
 > jayjcoding
 
 It had used whichever GitHub account was signed in, without asking me. It moved the repo with its
@@ -78,6 +79,6 @@ that is enough, as long as the weakness is written down. It is, in the README an
   answers 404 to everything, so that would have dropped a whole outage.
 - Old events were first cleared by the database's size on disk, which does not shrink after deleting. It
   would have stayed on the shortest limit for ever.
-- A later review found three faults the tests had missed: one app set to 50 requests at once could fill
+- A Codex review found three faults the tests had missed: one app set to 50 requests at once could fill
   all 40 slots, made-up events could reach a real app, and the first page said "accepted by every app"
   when some events had not been sent. Each one now has a test that was first seen to fail.
