@@ -1,3 +1,4 @@
+import asyncio
 import shutil
 import uuid
 
@@ -5,12 +6,26 @@ import psycopg
 import pytest
 from conftest import SERVER
 
-from holdover import db
+from holdover import db, delivery
 
 
 def test_two_versions_fit_in_the_database_during_a_deploy():
     one_version = db.WEB_CONNECTIONS + db.WORKER_CONNECTIONS
     assert 2 * one_version + 1 <= db.MOST_CONNECTIONS
+
+
+def test_the_worker_does_not_send_the_same_long_query_over_and_over(database_url):
+    """It looks for work every second, and the free server was stopped for sending too much."""
+
+    async def body():
+        async with db.make_pool(database_url, 1, remember_queries=True) as pool:
+            for _ in range(4):
+                await delivery.claim(pool, 1)
+            async with pool.connection() as conn:
+                known = await conn.execute("SELECT statement FROM pg_prepared_statements")
+                return [row["statement"] for row in await known.fetchall()]
+
+    assert any("waiting AS" in statement for statement in asyncio.run(body()))
 
 
 def test_starting_waits_for_a_busy_database(database_url, monkeypatch):

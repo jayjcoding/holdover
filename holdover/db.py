@@ -22,14 +22,19 @@ MIGRATIONS = Path(__file__).parent / "migrations"
 MIGRATION_LOCK = 7_210_431  # any fixed number; stops two processes migrating at once
 
 
-def make_pool(database_url: str, max_size: int) -> AsyncConnectionPool:
+def make_pool(
+    database_url: str, max_size: int, remember_queries: bool = False
+) -> AsyncConnectionPool:
+    """`remember_queries` sends the text of a repeated query once per connection, then only its
+    name. The worker asks for work twice a second, and sending 4 KB each time would use up the
+    5 GB a month that a free server may send. It needs a pooler in session mode."""
     return AsyncConnectionPool(
         database_url,
         min_size=1,
         max_size=max_size,
         max_idle=CLOSE_IDLE_AFTER_S,
         timeout=5,  # better to refuse an event quickly than to leave the sender hanging
-        kwargs={"row_factory": dict_row, "prepare_threshold": None},  # safe behind a pooler
+        kwargs={"row_factory": dict_row, "prepare_threshold": 2 if remember_queries else None},
         check=AsyncConnectionPool.check_connection,
         open=False,
     )

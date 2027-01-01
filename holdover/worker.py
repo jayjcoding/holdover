@@ -13,7 +13,8 @@ from .vault import Vault
 log = logging.getLogger("holdover.worker")
 
 MAX_IN_FLIGHT = 40  # across all apps; each app also has its own, lower limit
-IDLE_WAIT_S = 0.5
+IDLE_WAIT_S = 1.0  # each look costs traffic, and a free server may only send 5 GB a month
+BUSY_WAIT_S = 0.5
 RELEASE_EVERY_S = 5
 HEARTBEAT_EVERY_S = 5
 TELL_EVERY_S = 5
@@ -72,7 +73,7 @@ class Worker:
         if self.in_flight:
             # Go round again as soon as a slot opens, or shortly in case new work arrived.
             await asyncio.wait(
-                self.in_flight, timeout=IDLE_WAIT_S, return_when=asyncio.FIRST_COMPLETED
+                self.in_flight, timeout=BUSY_WAIT_S, return_when=asyncio.FIRST_COMPLETED
             )
         else:
             await self._pause(IDLE_WAIT_S)
@@ -105,7 +106,9 @@ async def main() -> None:
     settings = config.load()
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
     logging.getLogger("httpx").setLevel(logging.WARNING)  # it logs full URLs
-    pool = db.make_pool(settings.database_url, max_size=db.WORKER_CONNECTIONS)
+    pool = db.make_pool(
+        settings.database_url, max_size=db.WORKER_CONNECTIONS, remember_queries=True
+    )
     await pool.open()
     async with outbound.client(settings.base_url, MAX_IN_FLIGHT) as client:
         vault, signer = Vault(settings.app_secret), push.Signer(settings.app_secret)

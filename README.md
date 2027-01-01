@@ -114,6 +114,9 @@ Access** if somebody else gets hold of it.
   page for a day.
 - **The free server sleeps after 15 minutes without visitors**, and takes about a minute to wake. An
   outside checker keeps it awake. If that stops, so does delivery, until someone visits.
+- **Render stops free services that send more than 5 GB in a month**, until the next month. Queries to
+  Supabase count. An idle Holdover sends about 0.1 GB a day, and heavy use adds to that. Adding a card
+  to Render makes it charge for the extra instead of stopping.
 - **An app can receive the same event twice**, for example if it times out after doing the work.
   `Holdover-Event-Id` stays the same on every try. Use it to ignore repeats.
 - **Order is not guaranteed.** One bad event would otherwise hold up all the others.
